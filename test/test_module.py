@@ -88,6 +88,7 @@ def validate(name, text, is_module):
         check(f"{script}: type", p.get("type") == kind, p.get("type"))
         check(f"{script}: requires-body=true", p.get("requires-body") == "true")
         check(f"{script}: timeout hợp lệ", p.get("timeout", "").isdigit() and int(p["timeout"]) >= 5, p.get("timeout"))
+        check(f"{script}: script-update-interval <= 300s (tránh cache script cũ)", p.get("script-update-interval", "").isdigit() and int(p["script-update-interval"]) <= 300, p.get("script-update-interval"))
         path = "scripts/" + script + ".js"
         check(f"{script}: script-path trỏ tới repo", p.get("script-path") == f"{RAW}/{path}", p.get("script-path"))
         check(f"{script}: file script tồn tại", (ROOT / path).is_file())
