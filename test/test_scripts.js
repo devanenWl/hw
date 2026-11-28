@@ -571,5 +571,56 @@ console.log('== export: xin thêm một license cho khoá RSA của ta ==');
   }
 }
 
+console.log('== module thật: thay placeholder bằng #!arguments rồi chạy end-to-end ==');
+{
+  // Đọc file module như Surge đọc: lấy #!arguments, thay {{{name}}} trong argument của mỗi dòng script,
+  // rồi chạy đúng kịch bản: pre-check -> native query -> apply response -> getresourcesign request -> response.
+  const readModule = function (file) {
+    const text = fs.readFileSync(path.join(ROOT, file), 'utf8');
+    const argsText = /#!arguments=(.+)/.exec(text)[1];
+    const values = {};
+    argsText.split(',').forEach(function (part) { const kv = part.split(':'); values[kv[0]] = kv.slice(1).join(':'); });
+    const script = function (name) {
+      const line = text.split('\n').filter(function (l) { return l.indexOf(name + ' = ') === 0; })[0];
+      // Surge thay {{{tên_tham_số}}} (ba cặp ngoặc) bằng giá trị tương ứng của #!arguments
+      const arg = /argument="([^"]*)"/.exec(line)[1].replace(/\{\{\{(\w+)\}\}\}/g, function (m, k) { return values[k] === undefined ? m : values[k]; });
+      const path2 = /script-path=([^,]+)/.exec(line)[1];
+      return { argument: arg, scriptPath: path2 };
+    };
+    return { values: values, reroute: script('hwf-reroute'), store: script('hwf-store') };
+  };
+  const trialBody = JSON.stringify({ resultinfo: 'success', result: { content: { huid: 'H', hitopId: ASTRO, version: '2.1.3', deviceId: 'D', watchContentHash: 'F', status: '2', recycle: '0' }, contentSign: 'ab'.repeat(384) } });
+  [
+    ['huawei-watchface.sgmodule', 'trial', undefined],
+    ['huawei-watchface-mars.sgmodule', 'trial', undefined],
+    ['huawei-watchface-exp-a.sgmodule', 'normal', undefined],
+    ['huawei-watchface-exp-b.sgmodule', 'trial', '1'],
+    ['huawei-watchface-exp-b0.sgmodule', 'trial', '0'],
+  ].forEach(function (row) {
+    const m = readModule(row[0]);
+    check(row[0] + ': placeholder được thay hết', !/[{}]{3}/.test(m.reroute.argument) && !/[{}]{3}/.test(m.store.argument), [m.reroute.argument.slice(0, 80), m.store.argument]);
+    check(row[0] + ': script-path là bản ' + 9, /\?v=9$/.test(m.reroute.scriptPath) && /\?v=9$/.test(m.store.scriptPath));
+    const st = makeStore();
+    const ra = m.reroute.argument, sa = m.store.argument;
+    const detail = store({ url: DETAIL, id: 'm0' }, { status: 200, body: detailBody }, { store: st, argument: sa });
+    check(row[0] + ': response detail không đổi', detail.done.body === undefined);
+    const p1 = reroute({ url: QUERY, method: 'POST', id: 'm1', headers: {}, body: tapPrecheck }, { store: st, argument: ra });
+    const p2 = store({ url: QUERY, id: 'm1' }, { status: 200, body: denied }, { store: st, argument: sa });
+    check(row[0] + ': pre-check -> đã mua', p2.done.body !== undefined && JSON.parse(p2.done.body).isOrdered === '0');
+    const n = reroute({ url: QUERY, method: 'POST', id: 'm2', headers: {}, body: nativeBody }, { store: st, argument: ra });
+    check(row[0] + ': native query -> experience/apply', n.done.url === APPLY);
+    const a = store({ url: APPLY, id: 'm2' }, { status: 200, body: applyOk }, { store: st, argument: sa });
+    check(row[0] + ': apply response chuẩn hoá', JSON.parse(a.done.body).isOrdered === '0');
+    const sg = reroute({ url: SIGN, method: 'POST', id: 'm3', headers: {}, body: JSON.stringify({ watchDeviceInfo: { screen: '466*466' }, operateType: '0', version: '2.1.3', hitopId: ASTRO, mode: '0' }) }, { store: st, argument: ra });
+    check(row[0] + ': getresourcesign request theo trial_sign=' + row[1], (JSON.parse(sg.done.body || '{}').operateType === '1') === (row[1] === 'trial'));
+    const sr = store({ url: SIGN, id: 'm3' }, { status: 200, body: trialBody }, { store: st, argument: sa });
+    if (row[2] === undefined) {
+      check(row[0] + ': getresourcesign response nguyên vẹn', sr.done.body === undefined && sr.notes.length === (row[1] === 'normal' ? 1 : 0), sr.notes);
+    } else {
+      check(row[0] + ': status "2" -> "' + row[2] + '"', sr.done.body !== undefined && JSON.parse(sr.done.body).result.content.status === row[2] && sr.notes.length === 1, sr.notes);
+    }
+  });
+}
+
 console.log(passed + ' passed, ' + failures + ' failed');
 process.exit(failures ? 1 : 0);
