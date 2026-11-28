@@ -9,7 +9,7 @@ License vẫn do server Huawei cấp; script chỉ đổi request/response ở p
 ## Cài (một chạm)
 
 ```
-surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface.sgmodule%3Fv%3D7
+surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface.sgmodule%3Fv%3D8
 ```
 
 1. **Nếu đã cài bản cũ: xoá module cũ trước** (Modules → vuốt trái để xoá). Giá trị tham số được lưu theo module, và
@@ -18,7 +18,7 @@ surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%
 3. Bật module; trong profile chính phải bật **MITM** và đã cài CA.
 4. Tắt hẳn rồi mở lại Huawei Health (trang store được cache), mở mặt trả phí bất kỳ → nút chuyển thành **Cài đặt**.
 
-`?v=7` ở cuối link (và ở cuối mỗi `script-path` trong module) là số phiên bản. Surge cache script theo URL, nên mỗi lần
+`?v=8` ở cuối link (và ở cuối mỗi `script-path` trong module) là số phiên bản. Surge cache script theo URL, nên mỗi lần
 script đổi, số này tăng để máy bạn chắc chắn tải bản mới.
 
 Muốn tách hẳn khỏi profile đang dùng, có [profile mẫu](profile/huawei-watchface.conf) (mọi lưu lượng đi `DIRECT`):
@@ -30,11 +30,12 @@ surge:///install-config?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%
 ## Bản cài sẵn cho Mars Trajectory (không cần chỉnh gì)
 
 ```
-surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface-mars.sgmodule%3Fv%3D7
+surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface-mars.sgmodule%3Fv%3D8
 ```
 
 Giống module thường nhưng `export_faces` mặc định là `2187143733`: cài Mars Trajectory qua bridge thì license cho khoá của ta
-được ghi vào ghi chú của request `experience/apply`. Xoá module thường trước khi bật bản này (hai module cùng lúc sẽ tranh script).
+được thêm vào **response JSON** của request `experience/apply` dưới field `hwf_export_license` (app bỏ qua field lạ; trong HAR lấy
+nguyên vẹn). Xoá module thường trước khi bật bản này (hai module cùng lúc sẽ tranh script).
 
 ## Tham số
 
@@ -93,17 +94,20 @@ MITM không "thấy" được content key: license trên mạng chỉ chứa `EN
 lại được mã hoá cho cặp khoá riêng của app (Keychain). Cách làm được là **xin thêm một license dành cho khoá của ta**:
 khi app vừa gửi request còn token còn hiệu lực, script gửi kèm một request phụ giống hệt nhưng với `licenseReq` tự dựng
 (định dạng DRM Android: `header.payload.HMAC-SHA256(K)`, `K` reverse từ `libdrmlib.so`), mang khoá công khai RSA của ta.
+Server đã chấp nhận cách này trên máy thật (HAR 19:54: `resultcode=0`, license 1.494 ký tự). License nhận được được giữ theo
+`$request.id`, rồi script response thêm vào response JSON của request chính dưới field `hwf_export_license` (dự phòng: ghi
+vào ghi chú request thành các dòng 96 ký tự `licenseResp part i/N`, vì Surge cắt bớt dòng ghi chú dài).
 
 1. Parameters → `export_faces` = `2177195735` (JND398, mặt free — thử trước trên mặt free), hoặc dùng bản cài sẵn cho Mars ở trên.
-2. Mở JND398 trong store rồi bấm **Cài đặt** (bật HTTP capture). Request `downloadinfo/queryfree` có ghi chú
-   `[hwf-export] 2177195735 resultcode=0 … licenseResp=…`.
-3. Xuất HAR, chạy `python3 research/selflic_export.py --har FILE.har --download` → `ENCR_KEY`, `IV`, và
+2. Mở JND398 trong store rồi bấm **Cài đặt** (bật HTTP capture). Response của request `downloadinfo/queryfree` có thêm
+   field `"hwf_export_license":"…"`; ghi chú request có dòng `[hwf-export] 2177195735 resultcode=0 … licenseResp length=…`.
+3. Xuất HAR, chạy `python3 research/selflic_export.py --har FILE.har --download` (đọc field `hwf_export_license`, dự phòng
+   là các dòng ghi chú) → `ENCR_KEY`, `IV`, và
    `<hitopId>.plain.hwt` (ZIP gốc, dạng WristMirror nhập được). Với mặt trả phí thì đặt `export_faces` = hitopId của mặt đó;
    license được xin qua chính lượt `experience/apply` của bridge.
 4. Đưa `plain.hwt` vào WristMirror / harmony-watch-assistant (Android) và **thay thế** một mặt free trên band.
 
-Chưa kiểm trên máy thật: server có chấp nhận `licenseReq` kiểu Android trong request mang header của app iOS hay không;
-band TUM-B49 có cho thay thế hay không; Health có giữ mặt đã thay sau khi đồng bộ lại không.
+Chưa kiểm trên máy thật: band TUM-B49 có cho thay thế hay không; Health có giữ mặt đã thay sau khi đồng bộ lại không.
 
 ## Hạn chế / chưa kiểm
 
@@ -112,7 +116,7 @@ band TUM-B49 có cho thay thế hay không; Health có giữ mặt đã thay sau
   (`status "2"`), nên band coi mặt là **bản dùng thử**: mặt bị gỡ sau vài phút, và cài một mặt thử khác sẽ thay mặt đang thử.
   Đây là giới hạn của cách "lấy license qua dùng thử", không phải lỗi của script. Thử `trial_sign = normal` rồi `none` để
   biết server trả gì cho chứng thực kiểu thường ở mặt chưa mua, và band phản ứng ra sao.
-- Logic script được kiểm bằng Node (108 case, gồm kịch bản end-to-end); pipeline giải mã được kiểm bằng dữ liệu tổng hợp
+- Logic script được kiểm bằng Node (117 case, gồm kịch bản end-to-end); pipeline giải mã được kiểm bằng dữ liệu tổng hợp
   (`python3 research/selflic_selftest.py`).
 - **Lỗi đã sửa ở bản 4**: từ bản 2, script response lấy `hitopid` từ body của request, nhưng ở `http-response` script
   Surge không cung cấp `$request.body` (chỉ có `url`, `method`, `headers`, `id`) nên pre-check bị bỏ qua im lặng và nút
@@ -123,8 +127,8 @@ band TUM-B49 có cho thay thế hay không; Health có giữ mặt đã thay sau
 - Request native iOS cho `downloadinfo/query` là POST form (đã thấy trong HAR 18:44): `productId`, `ver`, `hitopid`,
   `licenseReq`, `isZip`, `isFontGzip`, `type`, `screen`, `verify`, …
 - Chỉ xử lý host `api-dra.theme.dbankcloud.com` (vùng DRA). Vùng khác phải đổi `pattern` và hostname MITM.
-- **Kiểm tra nhanh module đã đúng bản chưa**: mỗi request liên quan có một dòng `[hwf v7] request …` /
-  `[hwf v7] response …` trong ghi chú của Surge (HTTP capture → chọn request → Notes), kèm cấu hình đang hiệu lực
+- **Kiểm tra nhanh module đã đúng bản chưa**: mỗi request liên quan có một dòng `[hwf v8] request …` /
+  `[hwf v8] response …` trong ghi chú của Surge (HTTP capture → chọn request → Notes), kèm cấu hình đang hiệu lực
   (`auto=… precheck=…`). Không thấy dòng này ở `downloadinfo/query` hay `getDetailResourceInfo.do` nghĩa là module trên
   máy vẫn là bản cũ.
 

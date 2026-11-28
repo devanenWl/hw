@@ -16,7 +16,9 @@
 //
 // Key export (off unless `export` names the face and `export_pubkey` is set): a second license request is sent
 // with a licenseReq of our own, carrying an RSA public key whose private half stays offline. The returned
-// licenseResp is written to the request notes, so the content key can be recovered offline and the .hwt decrypted.
+// licenseResp is stashed under $request.id, and hwf-store.js adds it to the response JSON of the app's own request
+// as an extra field `hwf_export_license` (ignored by the app, kept in full by the HAR export). It is also written to
+// the request notes in short lines as a fallback (Surge abbreviates long note lines with <...N...>).
 // licenseReq format = Android DRM client (HwDrmClient.generateLicenseReq): base64url(header) "." base64url(payload)
 //   "." base64url(HMAC-SHA256(shareKey, header "." payload)), shareKey reversed from libdrmlib.so.
 //
@@ -32,12 +34,13 @@
 // The app sends form bodies as RAW "k=v&..." (no URL-encoding), so forms are parsed
 // and rebuilt without any decode/encode step: licenseReq stays byte-identical.
 
-const HWF_VERSION = 7;
+const HWF_VERSION = 8;
 const HWF_DEFAULT_FACES = '2183629533-3e660348253a4a56af00-2.1.1'; // JND491
 const HWF_MARK_TTL_MS = 10 * 60 * 1000;
 const HWF_BRIDGE_TTL_MS = 30 * 60 * 1000;
 const HWF_APPLY_PATH = '/tis/service/v2/experience/apply';
 const HWF_EXPORT_WAIT_MS = 6000;
+const HWF_NOTE_CHUNK = 96;      // Surge cuts a note line at ~190 chars; keep every line far below that
 const HWF_SHARE_KEY = '9063a558b0b9170b45c9bbc0b6731f78559f5b622f49e33f8d9135c18e240dbe';
 
 function hwfBool(value, fallback) {
@@ -325,22 +328,39 @@ function hwfExportHeaders(headers) {
   return out;
 }
 
+// Surge abbreviates long note lines, so a long value is logged as numbered 96-character parts.
+function hwfLogLong(label, text) {
+  const total = Math.max(1, Math.ceil(text.length / HWF_NOTE_CHUNK));
+  for (let i = 0; i < total; i++) {
+    console.log(label + ' part ' + (i + 1) + '/' + total + ' ' + text.substr(i * HWF_NOTE_CHUNK, HWF_NOTE_CHUNK));
+  }
+}
+
 // Send the side request and call proceed() exactly once, whether or not it answers in time.
-function hwfRunExport(spec, hitopId, proceed) {
+function hwfRunExport(spec, hitopId, proceed, exportKey) {
   let finished = false;
   const finish = function () { if (finished) return; finished = true; proceed(); };
   const timer = setTimeout(finish, HWF_EXPORT_WAIT_MS);
   const done = function (error, response, data) {
     if (finished) return;
     if (typeof clearTimeout === 'function') clearTimeout(timer);
+    hwfStoreWrite(null, exportKey);
     if (error) {
       console.log('[hwf-export] ' + hitopId + ' side request failed: ' + error);
     } else {
       try {
         const j = JSON.parse(data);
-        console.log('[hwf-export] ' + hitopId + ' resultcode=' + j.resultcode + ' resultinfo=' + j.resultinfo + ' licenseResp=' + (j.licenseResp || ''));
+        const lic = j.licenseResp || '';
+        console.log('[hwf-export] ' + hitopId + ' resultcode=' + j.resultcode + ' resultinfo=' + j.resultinfo + ' licenseResp length=' + lic.length);
+        if (lic) {
+          hwfStoreWrite(lic, hwfSafeKey('hwf-license-', hitopId)); // also kept on the phone
+          hwfStoreWrite(lic, exportKey);                            // picked up by hwf-store.js for this request id
+          hwfLogLong('[hwf-export] ' + hitopId + ' licenseResp', lic);
+        } else {
+          hwfStoreWrite(null, exportKey);
+        }
       } catch (e) {
-        console.log('[hwf-export] ' + hitopId + ' non-JSON reply: ' + String(data).slice(0, 200));
+        hwfLogLong('[hwf-export] ' + hitopId + ' non-JSON reply', String(data).slice(0, 600));
       }
     }
     finish();
@@ -384,7 +404,8 @@ function hwfRunExport(spec, hitopId, proceed) {
       return kv[0] === 'licenseReq' ? ['licenseReq', hwfBuildLicenseReq(freeId + (hwfPick(freePairs, 'type') || '1'), cfg.exportPub)] : kv;
     });
     console.log('[hwf-export] ' + freeId + ': asking a license for our own key (queryfree)');
-    hwfRunExport({ method: 'GET', url: url.split('?')[0] + '?' + hwfBuildForm(freeOut), headers: hwfExportHeaders(req.headers) }, freeId, function () { $done({}); });
+    hwfRunExport({ method: 'GET', url: url.split('?')[0] + '?' + hwfBuildForm(freeOut), headers: hwfExportHeaders(req.headers) }, freeId,
+      function () { $done({}); }, hwfSafeKey('hwf-export-', req.id));
     return;
   }
 
@@ -484,5 +505,6 @@ function hwfRunExport(spec, hitopId, proceed) {
     return kv[0] === 'licenseReq' ? ['licenseReq', hwfBuildLicenseReq(hitopId + (hwfPick(pairs, 'type') || '1'), cfg.exportPub)] : kv;
   }));
   console.log('[hwf-export] ' + hitopId + ': asking a license for our own key (experience/apply)');
-  hwfRunExport({ method: 'POST', url: applyPath, headers: hwfExportHeaders(req.headers), body: exportBody }, hitopId, function () { $done(result); });
+  hwfRunExport({ method: 'POST', url: applyPath, headers: hwfExportHeaders(req.headers), body: exportBody }, hitopId,
+    function () { $done(result); }, hwfSafeKey('hwf-export-', req.id));
 })();

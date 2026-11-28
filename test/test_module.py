@@ -7,7 +7,7 @@ from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parent.parent
 OWNER, REPO, BRANCH = "devanenWl", "hw", "main"
-VERSION = 7  # phải khớp HWF_VERSION trong scripts/*.js và ?v= trong script-path
+VERSION = 8  # phải khớp HWF_VERSION trong scripts/*.js và ?v= trong script-path
 RAW = f"https://raw.githubusercontent.com/{OWNER}/{REPO}/{BRANCH}"
 API = "https://api-dra.theme.dbankcloud.com/servicesupport/theme"
 
@@ -19,6 +19,7 @@ SHOULD_MATCH_REQUEST = [
 ]
 SHOULD_MATCH_RESPONSE = [
     API + "/tis/service/v2/downloadinfo/query",
+    API + "/tis/service/v2/downloadinfo/queryfree",
     API + "/tis/service/v2/downloadinfo/query?ts=1",
     API + "/tis/service/v2/experience/apply",
     API + "/tis/service/v2/getBuySourceByIds",

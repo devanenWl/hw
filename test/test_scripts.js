@@ -312,9 +312,9 @@ console.log('== module cũ vẫn lưu tham số cũ (allpaid=false; signfix=fals
 console.log('== log banner ==');
 {
   const r = precheck(makeStore(), 'b1', pageLoadPrecheck, denied);
-  check('response: phiên bản + cấu hình hiệu lực', r.logs.join('\n').indexOf('[hwf v7] response query auto=true precheck=true') !== -1, r.logs);
+  check('response: phiên bản + cấu hình hiệu lực', r.logs.join('\n').indexOf('[hwf v8] response query auto=true precheck=true') !== -1, r.logs);
   const n = reroute({ url: QUERY, method: 'POST', id: 'b2', headers: {}, body: 'hitopid=' + JND491 + '&licenseReq=' + LIC });
-  check('request: phiên bản + cấu hình hiệu lực', n.logs.join('\n').indexOf('[hwf v7] request downloadinfo/query auto=true sign=trial') !== -1, n.logs);
+  check('request: phiên bản + cấu hình hiệu lực', n.logs.join('\n').indexOf('[hwf v8] request downloadinfo/query auto=true sign=trial') !== -1, n.logs);
   const q = reroute({ url: API + '/v2/getThemeList.do', method: 'POST', headers: {}, body: '' });
   check('endpoint không khớp: không log, không làm gì', q.logs.length === 0 && q.done.url === undefined);
 }
@@ -379,7 +379,7 @@ console.log('== export: xin thêm một license cho khoá RSA của ta ==');
     const o = st.calls[0][1]; const kv = formToObj(String(o.url).split('?')[1]);
     check('request phụ giữ hitopid/screen/type, chỉ đổi licenseReq', kv.hitopid === FREE && kv.screen === '466*466' && kv.type === '1' && kv.licenseReq !== LIC && kv.licenseReq.split('.').length === 3, kv);
     check('request phụ mang token của app, bỏ content-length, đánh dấu x-hwf-export', o.headers['x-usertoken'] === 'T' && o.headers['content-length'] === undefined && o.headers['x-hwf-export'] === '1', o.headers);
-    check('licenseResp được ghi vào log của request', r.logs.join('\n').indexOf('[hwf-export] 2177195735 resultcode=0') !== -1 && r.logs.join('\n').indexOf('licenseResp=LRX') !== -1, r.logs);
+    check('licenseResp được ghi vào log của request (dòng đầu + part)', r.logs.join('\n').indexOf('[hwf-export] 2177195735 resultcode=0') !== -1 && r.logs.join('\n').indexOf('licenseResp length=3') !== -1 && r.logs.some(function (l) { return / licenseResp part 1\/1 LRX$/.test(l); }), r.logs);
   }
   {
     const st = stub();
@@ -414,7 +414,29 @@ console.log('== export: xin thêm một license cho khoá RSA của ta ==');
     const kv = formToObj(st.calls[0][1].body), main = formToObj(r.done.body);
     check('request phụ giống request chính trừ licenseReq', kv.productId === main.productId && kv.hitopid === main.hitopid && kv.ver === main.ver && kv.isZip === main.isZip && kv.licenseReq !== LIC && kv.licenseReq.indexOf('.') > 0, kv);
     check('request phụ có token + đánh dấu', st.calls[0][1].headers['x-usertoken'] === 'T' && st.calls[0][1].headers['x-hwf-export'] === '1');
-    check('log có licenseResp của apply', r.logs.join('\n').indexOf('licenseResp=LRP') !== -1, r.logs);
+    check('log có licenseResp của apply (dòng đầu + part)', r.logs.join('\n').indexOf('licenseResp length=3') !== -1 && r.logs.some(function (l) { return / licenseResp part 1\/1 LRP$/.test(l); }), r.logs);
+    check('license được cầm theo $request.id cho script response', st2.get('hwf-export-e1') === 'LRP', st2.get('hwf-export-e1'));
+    check('mọi dòng ghi chú đủ ngắn để Surge không cắt (<140 ký tự)', r.logs.every(function (l) { return l.length <= 140; }), r.logs.filter(function (l) { return l.length > 140; }));
+    const inj = store({ url: APPLY, id: 'e1' }, { status: 200, body: applyOk }, { store: st2 });
+    const jj = JSON.parse(inj.done.body);
+    check('script response thêm field hwf_export_license vào JSON của app', jj.hwf_export_license === 'LRP', jj);
+    check('các field gốc vẫn nguyên', jj.resultcode === '0' && jj.licenseResp === 'LR' && jj.downUrl === 'https://cdn/x.hwt?sig=1' && jj.isOrdered === '0');
+    check('stash được dùng rồi xoá', st2.has('hwf-export-e1') === false);
+    const again = store({ url: APPLY, id: 'e1' }, { status: 200, body: applyOk }, { store: st2 });
+    check('lần sau không thêm nữa', JSON.parse(again.done.body || applyOk).hwf_export_license === undefined);
+  }
+  {
+    const st = makeStore(); const http = { get: function (o, cb) { cb(null, { status: 200 }, JSON.stringify({ resultcode: '0', licenseResp: 'LRX' })); } };
+    reroute({ url: freeUrl, method: 'GET', id: 'f1', headers: {} }, { argument: 'export=' + FREE + ';export_pubkey=' + PUB, http: http, store: st });
+    const r = store({ url: API + '/tis/service/v2/downloadinfo/queryfree', id: 'f1' }, { status: 200, body: JSON.stringify({ resultcode: '0', resultinfo: 'Success', licenseResp: 'APP', downUrl: 'https://cdn/f.hwt', hashCode: '' }) }, { store: st });
+    const j = JSON.parse(r.done.body);
+    check('queryfree: field hwf_export_license thêm vào response, field gốc nguyên vẹn', j.hwf_export_license === 'LRX' && j.licenseResp === 'APP' && j.downUrl === 'https://cdn/f.hwt', j);
+    const st2 = makeStore({ 'hwf-export-n1': 'STALE' });
+    const r2 = store({ url: BUY, id: 'n1' }, { status: 200, body: '{"resultcode":"0","body":[]}' }, { store: st2 });
+    check('response không phải license: không thêm field', r2.done.body === undefined && st2.has('hwf-export-n1') === false);
+    const st3 = makeStore({ 'hwf-export-n2': 'NEW' });
+    const r3 = store({ url: APPLY, id: 'n2' }, { status: 200, body: JSON.stringify({ resultcode: '0', licenseResp: 'LR', downUrl: 'u', hwf_export_license: 'OLD' }) }, { store: st3 });
+    check('field đã có thì không ghi đè', JSON.parse(r3.done.body).hwf_export_license === 'OLD');
   }
   {
     const failing = { post: function (o, cb) { cb(new Error('boom')); } };

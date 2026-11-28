@@ -4,6 +4,7 @@
 //                                      non-empty downUrl so the H5 hands the install to the native app, and
 //                                      remember the product for the native download that follows
 //   experience/apply                 : add the fields of a downloadinfo/query response
+//   experience/apply, downloadinfo/queryfree : add `hwf_export_license` = license issued for our own key (key export)
 //   getDetailResourceInfo.do         : learn hitopId -> productId|version (nothing is modified)
 //   getBuySourceByIds                : isOrdered 0 -> 1 for the configured faces (HERE 1 = purchased)
 //
@@ -24,11 +25,12 @@
 //   hwf-pre-<id>         hitopId|productId|isZip|timestamp  set by hwf-reroute.js for an H5 pre-check (its body is not
 //                                                   readable here); consumed by fixPrecheck()
 //   hwf-rerouted-<id>     timestamp                   set by hwf-reroute.js; consumed here for the same $request.id
+//   hwf-export-<id>       licenseResp JWT             set by hwf-reroute.js (key export); consumed here for the same $request.id
 //
 // Config comes from $argument, produced by the module's parameter table:
 //   faces=<hitopId>-<productId>-<version>|...;precheck=true;auto=true   (`sign` is read by hwf-reroute.js only)
 
-const HWF_VERSION = 7;
+const HWF_VERSION = 8;
 const HWF_DEFAULT_FACES = '2183629533-3e660348253a4a56af00-2.1.1'; // JND491
 const HWF_MARK_TTL_MS = 10 * 60 * 1000;
 const HWF_PRE_TTL_MS = 2 * 60 * 1000;
@@ -96,15 +98,23 @@ function hwfSafeKey(prefix, id) {
   return prefix + String(id === undefined || id === null ? 'na' : id).replace(/[^A-Za-z0-9_-]/g, '_');
 }
 
-// Consume the flag written by the request script for this request id.
+// Consume the flag written by the request script for this request id (a timestamp, fresh for HWF_MARK_TTL_MS).
 function hwfTakeMark(id) {
   const key = hwfSafeKey('hwf-rerouted-', id);
   const raw = hwfStoreRead(key);
   if (raw === null || raw === undefined || raw === '') return false;
   hwfStoreWrite(null, key);
   const stamp = parseInt(raw, 10);
-  if (isFinite(stamp) && Date.now() - stamp > HWF_MARK_TTL_MS) return false;
-  return true;
+  return !(isFinite(stamp) && Date.now() - stamp > HWF_MARK_TTL_MS);
+}
+
+// Same, for a text value stashed by the request script for this request id.
+function hwfTakeText(id) {
+  const key = hwfSafeKey('hwf-export-', id);
+  const raw = hwfStoreRead(key);
+  if (raw === null || raw === undefined || raw === '') return '';
+  hwfStoreWrite(null, key);
+  return String(raw);
 }
 
 // Exact end-of-path match: "downloadinfo/query" must not also catch "downloadinfo/queryfree".
@@ -128,12 +138,13 @@ function hwfUsable(value) {
   const isApply = hwfEndsWith(path, '/tis/service/v2/experience/apply');
   const isQuery = hwfEndsWith(path, '/tis/service/v2/downloadinfo/query');
   const isBuy = hwfEndsWith(path, '/tis/service/v2/getBuySourceByIds');
+  const isFree = hwfEndsWith(path, '/tis/service/v2/downloadinfo/queryfree');
   const isDetail = hwfEndsWith(path, '/v2/getDetailResourceInfo.do');
 
   // One line per matched response (visible in the request notes): version and effective configuration.
   // Only `faces`, `precheck`, `sign`, `auto` are read; `allpaid`/`signfix` from an older module are ignored,
   // so values saved with that module cannot switch the bridge off.
-  console.log('[hwf v' + HWF_VERSION + '] response ' + (isApply ? 'apply' : isQuery ? 'query' : isBuy ? 'buy' : 'detail') +
+  console.log('[hwf v' + HWF_VERSION + '] response ' + (isApply ? 'apply' : isQuery ? 'query' : isBuy ? 'buy' : isDetail ? 'detail' : isFree ? 'queryfree' : '') +
     ' auto=' + cfg.auto + ' precheck=' + cfg.precheck + ' faces=' + Object.keys(cfg.faces).length);
 
   let body = resp.body;
@@ -145,11 +156,26 @@ function hwfUsable(value) {
   }
 
   const bridged = hwfTakeMark(req.id);
+  const exported = hwfTakeText(req.id);
   // A bridged download arrives on the apply path; the flag covers the case where
   // only the original query URL is visible here.
   if (isApply || (bridged && isQuery)) changed = normalizeApply();
   else if (isQuery && cfg.precheck) changed = fixPrecheck(cfg);
   else if (isBuy) changed = spoofEntitlement(cfg);
+
+  // Key export: hand the license issued for our own key to the app's response as an extra field. The app ignores
+  // unknown fields; the HAR export keeps the whole body, so nothing is truncated.
+  if (exported) {
+    try {
+      const j = JSON.parse(body);
+      if (j && typeof j === 'object' && !Array.isArray(j) && typeof j.licenseResp === 'string' && j.hwf_export_license === undefined) {
+        j.hwf_export_license = exported;
+        body = JSON.stringify(j);
+        changed = true;
+        console.log('[hwf] response: added hwf_export_license (' + exported.length + ' chars)');
+      }
+    } catch (e) { /* not a JSON object: nothing to add to */ }
+  }
 
   if (changed) return $done({ body: body });
   return $done({});
