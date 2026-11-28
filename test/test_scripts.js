@@ -434,9 +434,9 @@ console.log('== module cũ vẫn lưu tham số cũ (allpaid=false; signfix=fals
 console.log('== log banner ==');
 {
   const r = precheck(makeStore(), 'b1', pageLoadPrecheck, denied);
-  check('response: phiên bản + cấu hình hiệu lực', r.logs.join('\n').indexOf('[hwf v11] response query auto=true precheck=true') !== -1, r.logs);
+  check('response: phiên bản + cấu hình hiệu lực', r.logs.join('\n').indexOf('[hwf v12] response query auto=true precheck=true') !== -1, r.logs);
   const n = reroute({ url: QUERY, method: 'POST', id: 'b2', headers: {}, body: 'hitopid=' + JND491 + '&licenseReq=' + LIC });
-  check('request: phiên bản + cấu hình hiệu lực', n.logs.join('\n').indexOf('[hwf v11] request downloadinfo/query auto=true sign=trial') !== -1, n.logs);
+  check('request: phiên bản + cấu hình hiệu lực', n.logs.join('\n').indexOf('[hwf v12] request downloadinfo/query auto=true sign=trial') !== -1, n.logs);
   check('request: tamper tắt ghi rõ trong banner', n.logs.join('\n').indexOf(' tamper=off') !== -1, n.logs);
   const q = reroute({ url: API + '/v2/getThemeList.do', method: 'POST', headers: {}, body: '' });
   check('endpoint không khớp: không log, không làm gì', q.logs.length === 0 && q.done.url === undefined);
@@ -608,8 +608,8 @@ console.log('== module thật: thay placeholder bằng #!arguments rồi chạy 
   ].forEach(function (row) {
     const m = readModule(row[0]);
     check(row[0] + ': placeholder được thay hết', !/[{}]{3}/.test(m.reroute.argument) && !/[{}]{3}/.test(m.store.argument), [m.reroute.argument.slice(0, 80), m.store.argument]);
-    const vRe = new RegExp('\\?v=' + 11 + '$');
-    check(row[0] + ': script-path là bản ' + 11, vRe.test(m.reroute.scriptPath) && vRe.test(m.store.scriptPath) && vRe.test(m.api.scriptPath), [m.reroute.scriptPath, m.store.scriptPath, m.api.scriptPath]);
+    const vRe = new RegExp('\\?v=' + 12 + '$');
+    check(row[0] + ': script-path là bản ' + 12, vRe.test(m.reroute.scriptPath) && vRe.test(m.store.scriptPath) && vRe.test(m.api.scriptPath), [m.reroute.scriptPath, m.store.scriptPath, m.api.scriptPath]);
     const st = makeStore();
     const ra = m.reroute.argument, sa = m.store.argument;
     const detail = store({ url: DETAIL, id: 'm0' }, { status: 200, body: detailBody }, { store: st, argument: sa });
@@ -659,6 +659,8 @@ console.log('== API cho app iPhone (http://203.0.113.1) và dữ liệu mà hai 
   check('/license: trả licenseResp và downUrl', r.status === 200 && r.body.licenseResp === 'L'.repeat(800) && r.body.downUrl === 'https://cdn/x.hwt?s=1' && r.body.hitopId === '2187143733', r.body);
   r = api('http://203.0.113.1/license?hitopId=2177195735', kept);
   check('/license của mặt chỉ có trong danh sách mà chưa có license: 404', r.status === 404, r.done);
+  r = api('https://api-dra.theme.dbankcloud.com/hwf/license?hitopId=2187143733', kept);
+  check('đường dẫn dự phòng qua MITM (…/hwf/…): cũng trả license', r.status === 200 && r.body.licenseResp === 'L'.repeat(800) && r.body.downUrl === 'https://cdn/x.hwt?s=1', r.body);
 
   // reroute ghi hwf-ids / hwf-lictime- khi xin được license, và hwf-faceid-<id> khi bridge
   const st = makeStore({ ['hwf-bridge-' + ASTRO]: ASTRO_PID + '|2.1.3|' + Date.now(), ['hwf-face-' + ASTRO]: ASTRO_PID + '|2.1.3' });

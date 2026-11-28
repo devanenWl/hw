@@ -7,7 +7,7 @@ from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parent.parent
 OWNER, REPO, BRANCH = "devanenWl", "hw", "main"
-VERSION = 11  # phải khớp HWF_VERSION trong scripts/*.js và ?v= trong script-path
+VERSION = 12  # phải khớp HWF_VERSION trong scripts/*.js và ?v= trong script-path
 RAW = f"https://raw.githubusercontent.com/{OWNER}/{REPO}/{BRANCH}"
 API = "https://api-dra.theme.dbankcloud.com/servicesupport/theme"
 JND491 = "2183629533-3e660348253a4a56af00-2.1.1"
@@ -38,9 +38,11 @@ SHOULD_MATCH_RESPONSE = [
     API + "/v2/getDetailResourceInfo.do",
     API + "/v2/service/resource/getresourcesign",  # từ bản 9: log status, và thí nghiệm tamper
 ]
-SHOULD_MATCH_API = ["http://203.0.113.1/faces", "http://203.0.113.1/license?hitopId=2187143733"]
+SHOULD_MATCH_API = ["http://203.0.113.1/faces", "http://203.0.113.1/license?hitopId=2187143733",
+                    "https://api-dra.theme.dbankcloud.com/hwf/faces", "https://api-dra.theme.dbankcloud.com/hwf/license?hitopId=2187143733"]
 SHOULD_NOT_MATCH = [
-    "http://hwf.bridge/faces", "http://203.0.113.1/faces/extra", "https://example.com/?u=http://203.0.113.1/faces", "http://203.0.113.2/faces",
+    "http://hwf.bridge/faces", "http://203.0.113.1/faces/extra", "https://api-dra.theme.dbankcloud.com/faces",
+    "https://api-dra.theme.dbankcloud.com/hwf/faces/extra", "https://api-dra.theme.dbankcloud.com/servicesupport/theme/v2/getThemeList.do", "https://example.com/?u=http://203.0.113.1/faces", "http://203.0.113.2/faces",
     "http://api-dra.theme.dbankcloud.com.evil.example" + API + "/tis/service/v2/experience/apply",
     "https://contentcenter-vali-dra.dbankcdn.com/pvt_16/x/encrypted_2_ABC.hwt?HW-CC-KV=V1",
     "https://metrics-dra.dt.dbankcloud.com/webv2",

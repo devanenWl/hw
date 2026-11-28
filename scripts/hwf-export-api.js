@@ -2,8 +2,10 @@
 // nothing stands behind the address, nothing leaves the phone. It is an IP literal (documentation range) so the app
 // needs no DNS lookup before the script runs.
 //
-//   GET http://203.0.113.1/faces                {"faces":[{"hitopId","version","downUrl","license":true,"time"}]}
-//   GET http://203.0.113.1/license?hitopId=ID   {"hitopId","licenseResp","downUrl"}   (404 when there is no license)
+//   GET http://203.0.113.1/faces                         {"faces":[{"hitopId","version","downUrl","license":true,"time"}]}
+//   GET http://203.0.113.1/license?hitopId=ID            {"hitopId","licenseResp","downUrl"}   (404 when there is no license)
+//   GET https://api-dra.theme.dbankcloud.com/hwf/faces   the same, on the host the module already decrypts (MITM);
+//                                                      the app tries this when the plain address is not answered
 //
 // Written by the other two scripts of the module:
 //   hwf-ids               hitopId|hitopId|…     every face a license was exported for (hwf-reroute.js)
@@ -30,7 +32,7 @@ function apiAnswer(status, object) {
 (function main() {
   const req = $request || {};
   const url = String(req.url || '');
-  const path = url.split('?')[0].replace(/^https?:\/\/203\.0\.113\.1/, '');
+  const path = url.split('?')[0].replace(/^https?:\/\/203\.0\.113\.1/, '').replace(/^https:\/\/api-dra\.theme\.dbankcloud\.com\/hwf/, '');
   const params = (url.split('?')[1] || '').split('&');
   let hitopId = '';
   for (let i = 0; i < params.length; i++) {
