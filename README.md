@@ -149,8 +149,8 @@ Cách làm, cho mỗi thí nghiệm:
 | B/B0: band áp mặt nhưng vẫn gỡ sau vài phút | Band phân loại dùng thử theo lệnh BLE chứ không theo `status` |
 | B/B0: band áp mặt và **giữ luôn** | Band không kiểm chữ ký trên đường này → xong, chỉ bằng Surge |
 
-Tệ nhất của các thí nghiệm này là mặt không được cài; app và band vẫn dùng bình thường. Xong thì tắt module thí nghiệm và
-bật lại module thường.
+Kỳ vọng tệ nhất là mặt không được cài. Chưa thấy trong APK hay firmware cơ chế nào phạt hay khoá khi nhận chữ ký không khớp,
+nhưng điều đó cũng chưa kiểm trên máy. Xong thì tắt module thí nghiệm và bật lại module thường.
 
 ## Hạn chế / chưa kiểm
 
@@ -161,7 +161,7 @@ bật lại module thường.
   biết server trả gì cho chứng thực kiểu thường ở mặt chưa mua, và band phản ứng ra sao.
 - **Bản 9 (chưa kiểm trên máy thật)**: `sign_tamper` và ba module thí nghiệm ở trên. Phần sửa response được giới hạn trong
   đúng một ký tự của `status`, chỉ áp cho lượt cài đã bridge, và tự kiểm lại rằng chữ ký cùng mọi trường khác không đổi.
-- Logic script được kiểm bằng Node (158 case, gồm kịch bản end-to-end); pipeline giải mã được kiểm bằng dữ liệu tổng hợp
+- Logic script được kiểm bằng Node (198 case, gồm kịch bản end-to-end và chạy thử chính các file module); pipeline giải mã được kiểm bằng dữ liệu tổng hợp
   (`python3 research/selflic_selftest.py`).
 - **Lỗi đã sửa ở bản 4**: từ bản 2, script response lấy `hitopid` từ body của request, nhưng ở `http-response` script
   Surge không cung cấp `$request.body` (chỉ có `url`, `method`, `headers`, `id`) nên pre-check bị bỏ qua im lặng và nút
