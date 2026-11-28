@@ -101,13 +101,15 @@ vào ghi chú request thành các dòng 96 ký tự `licenseResp part i/N`, vì 
 1. Parameters → `export_faces` = `2177195735` (JND398, mặt free — thử trước trên mặt free), hoặc dùng bản cài sẵn cho Mars ở trên.
 2. Mở JND398 trong store rồi bấm **Cài đặt** (bật HTTP capture). Response của request `downloadinfo/queryfree` có thêm
    field `"hwf_export_license":"…"`; ghi chú request có dòng `[hwf-export] 2177195735 resultcode=0 … licenseResp length=…`.
-3. Xuất HAR, chạy `python3 research/selflic_export.py --har FILE.har --download` (đọc field `hwf_export_license`, dự phòng
-   là các dòng ghi chú) → `ENCR_KEY`, `IV`, và
-   `<hitopId>.plain.hwt` (ZIP gốc, dạng WristMirror nhập được). Với mặt trả phí thì đặt `export_faces` = hitopId của mặt đó;
+3. Xuất HAR, chạy `python3 research/selflic_export.py --har FILE.har --download` (hoặc `--hwt FILE.hwt` nếu đã có file;
+   đọc field `hwf_export_license`, dự phòng là các dòng ghi chú) → `ENCR_KEY`, `IV`, và
+   `<hitopId>.plain.hwt` (ZIP gốc, dạng WristMirror nhập được; đổi đuôi thành `.hwt`). Với mặt trả phí thì đặt `export_faces` = hitopId của mặt đó;
    license được xin qua chính lượt `experience/apply` của bridge.
 4. Đưa `plain.hwt` vào WristMirror / harmony-watch-assistant (Android) và **thay thế** một mặt free trên band.
 
-Chưa kiểm trên máy thật: band TUM-B49 có cho thay thế hay không; Health có giữ mặt đã thay sau khi đồng bộ lại không.
+Đã kiểm trên máy thật (HAR 19:54 và 20:15): server cấp license cho khoá tự dựng (`resultcode=0`), field `hwf_export_license` có
+đủ trong response, và Mars Trajectory giải mã được với chữ ký RSA-3072 của Huawei verify OK. Chưa kiểm: thay thế lên band bằng
+WristMirror/harmony-watch-assistant (cần Android), và Health có giữ mặt đã thay sau khi đồng bộ lại không.
 
 ## Hạn chế / chưa kiểm
 
