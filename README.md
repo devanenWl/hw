@@ -189,13 +189,16 @@ module thường.
   (`status "2"`), nên band coi mặt là **bản dùng thử**: mặt bị gỡ sau vài phút, và cài một mặt thử khác sẽ thay mặt đang thử.
   Đây là giới hạn của cách "lấy license qua dùng thử", không phải lỗi của script. Thử `trial_sign = normal` rồi `none` để
   biết server trả gì cho chứng thực kiểu thường ở mặt chưa mua, và band phản ứng ra sao.
-- **Bản 13** (đã kiểm trên máy: bản 12 trả `/faces` đúng qua Safari; app đọc sai dạng JSON — đã sửa ở app `replace-2026-11-28c`):
-  thêm `title` (tên tiếng Anh của mặt, học từ `getDetailResourceInfo.do`, lưu ở `hwf-title-<hitopId>`).
-- **Đã kiểm trên máy thật (bản 9, 10)**: thí nghiệm A, B, N, xem mục "Phản thử". **Bản 11**: app báo "Unexpected answer from
-  Surge (HTTP lỗi)" khi gọi `203.0.113.1` — nhiều khả năng module v11 đổi mẫu (từ `hwf.bridge` sang IP) mà không đổi số
-  phiên bản nên máy vẫn giữ bản cũ, script không khớp. **Bản 12**: số phiên bản mới + đường dẫn dự phòng qua MITM —
-  **chưa kiểm trên máy thật**.  Phần sửa response của `sign_tamper` được giới hạn trong đúng một ký tự của `status`, chỉ áp cho lượt cài đã bridge, và tự kiểm
-  lại rằng chữ ký cùng mọi trường khác không đổi.
+- **Đã kiểm trên máy thật (bản 9, 10)**: thí nghiệm A, B, N, xem mục "Phản thử". Phần sửa response của `sign_tamper` được
+  giới hạn trong đúng một ký tự của `status`, chỉ áp cho lượt cài đã bridge, và tự kiểm lại rằng chữ ký cùng mọi trường khác
+  không đổi.
+- **Bản 11**: app iPhone báo "Unexpected answer from Surge (HTTP lỗi)" khi gọi `203.0.113.1` — nhiều khả năng module v11 đổi
+  mẫu (từ `hwf.bridge` sang IP) mà không đổi số phiên bản nên máy vẫn giữ bản cũ, script không khớp.
+- **Bản 12 — đã kiểm trên máy thật**: `http://203.0.113.1/faces` trả đúng 2 mặt có license (Safari), và app iPhone bản
+  `replace-2026-11-28c` hiện đúng 2 mặt đó, rồi tải, giải mã và thay thế lên band (TUM-B49, HarmonyOS 7.0.0.123). Đường dẫn
+  dự phòng qua MITM chưa cần dùng nên chưa được kiểm. Bài học: **luôn tăng số phiên bản khi đổi module hay script**.
+- **Bản 13 — chưa kiểm trên máy thật**: thêm `title` (tên tiếng Anh của mặt, học từ `getDetailResourceInfo.do`, lưu ở
+  `hwf-title-<hitopId>`); cần app iPhone bản có tên (từ commit `2ac23e2`).
 - Logic script được kiểm bằng Node (229 case, gồm kịch bản end-to-end và chạy thử chính các file module); pipeline giải mã được kiểm bằng dữ liệu tổng hợp
   (`python3 research/selflic_selftest.py`).
 - **Lỗi đã sửa ở bản 4**: từ bản 2, script response lấy `hitopid` từ body của request, nhưng ở `http-response` script
