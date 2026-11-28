@@ -9,6 +9,8 @@
 //   getBuySourceByIds                : isOrdered 0 -> 1 for the configured faces (HERE 1 = purchased)
 //   getresourcesign (bridged download): log the status the server issued; pass the body through unchanged. With
 //                                      `tamper`, an experiment: content.status "2" -> "1"/"0", contentSign untouched
+//   experience/apply, downloadinfo/queryfree : remember the download address of the encrypted file under
+//                                      hwf-downurl-<hitopId> (the iPhone app fetches the file itself and decrypts it)
 //
 // How the H5 store decides (watchFace bundle X59PCZNHRmi_WjPs8Iot1w, WatchDial.vue):
 //   querySingleDialHasBuy():  Query response isOrdered === "0"  -> addBuyHistory  (button becomes "install")
@@ -30,12 +32,14 @@
 //   hwf-export-<id>       licenseResp JWT             set by hwf-reroute.js (key export); consumed here for the same $request.id
 //   hwf-signreq-<id>      hitopId|signMode|timestamp  set by hwf-reroute.js for the getresourcesign of a bridged download;
 //                                                   consumed here for the same $request.id
+//   hwf-faceid-<id>       hitopId                     set by hwf-reroute.js for a bridged download; consumed here
+//   hwf-downurl-<hitopId> downUrl                      kept here for a face whose license was exported (read by hwf-export-api.js)
 //
 // Config comes from $argument, produced by the module's parameter table:
 //   faces=<hitopId>-<productId>-<version>|...;precheck=true;auto=true;tamper=1   (`sign` is read by hwf-reroute.js only)
 // tamper: the status written over "2" in the getresourcesign response ("1" or "0"); missing/off = never modify it.
 
-const HWF_VERSION = 10;
+const HWF_VERSION = 11;
 const HWF_DEFAULT_FACES = '2183629533-3e660348253a4a56af00-2.1.1'; // JND491
 const HWF_MARK_TTL_MS = 10 * 60 * 1000;
 const HWF_PRE_TTL_MS = 2 * 60 * 1000;
@@ -188,6 +192,10 @@ function hwfUsable(value) {
   if (isApply || (bridged && isQuery)) changed = normalizeApply();
   else if (isQuery && cfg.precheck) changed = fixPrecheck(cfg);
   else if (isBuy) changed = spoofEntitlement(cfg);
+  // The download address for the iPhone app: kept only when the license of this very request was exported
+  // (the request script leaves the license under this $request.id), never for a plain download.
+  if (exported && (isApply || bridged || isFree)) rememberDownload(exported);
+  else hwfStoreWrite(null, hwfSafeKey('hwf-faceid-', req.id));   // nothing exported: drop the face id the request script left
 
   // Key export: hand the license issued for our own key to the app's response as an extra field. The app ignores
   // unknown fields; the HAR export keeps the whole body, so nothing is truncated.
@@ -254,6 +262,26 @@ function hwfUsable(value) {
     hwfNotify('HWF sign ' + hitopId + ': TAMPERED', 'status 2 -> ' + cfg.tamperStatus + ', signature unchanged',
       'trial_sign=' + mode + '. Watch the band: applied? still there after 10 min?');
     return $done({ body: patched });
+  }
+
+  // hwf-downurl-<hitopId> = the encrypted file's address, for a face whose license went to our key
+  function rememberDownload(license) {
+    let hitopId = '';
+    if (isFree) {
+      const params = (req.url || '').split('?')[1] || '';
+      hitopId = params.split('&').map(function (kv) { const p = kv.split('='); return p[0] === 'hitopid' ? decodeURIComponent(p[1] || '') : ''; }).join('');
+    } else {
+      const raw = hwfStoreRead(hwfSafeKey('hwf-faceid-', req.id));
+      hwfStoreWrite(null, hwfSafeKey('hwf-faceid-', req.id));
+      hitopId = raw === null || raw === undefined ? '' : String(raw);
+    }
+    let j;
+    try { j = JSON.parse(body); } catch (e) { return; }
+    if (!/^\d{5,12}$/.test(hitopId) || !j || !j.downUrl || /hwf-bridge\.invalid/.test(j.downUrl)) return;
+    hwfStoreWrite(String(j.downUrl), hwfSafeKey('hwf-downurl-', hitopId));
+    const learned = String(hwfStoreRead(hwfSafeKey('hwf-face-', hitopId)) || '').split('|');
+    if (learned[1]) hwfStoreWrite(learned[1], hwfSafeKey('hwf-facever-', hitopId));
+    console.log('[hwf-export] ' + hitopId + ': download address kept for the iPhone app');
   }
 
   // hitopId -> productId|version, so a bridged apply request can carry the right product.

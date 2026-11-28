@@ -8,6 +8,7 @@ const vm = require('vm');
 const ROOT = path.join(__dirname, '..');
 const rerouteSrc = fs.readFileSync(path.join(ROOT, 'scripts', 'hwf-reroute.js'), 'utf8');
 const storeSrc = fs.readFileSync(path.join(ROOT, 'scripts', 'hwf-store.js'), 'utf8');
+const apiSrc = fs.readFileSync(path.join(ROOT, 'scripts', 'hwf-export-api.js'), 'utf8');
 
 const API = 'https://api-dra.theme.dbankcloud.com/servicesupport/theme';
 const QUERY = API + '/tis/service/v2/downloadinfo/query';
@@ -433,9 +434,9 @@ console.log('== module cũ vẫn lưu tham số cũ (allpaid=false; signfix=fals
 console.log('== log banner ==');
 {
   const r = precheck(makeStore(), 'b1', pageLoadPrecheck, denied);
-  check('response: phiên bản + cấu hình hiệu lực', r.logs.join('\n').indexOf('[hwf v10] response query auto=true precheck=true') !== -1, r.logs);
+  check('response: phiên bản + cấu hình hiệu lực', r.logs.join('\n').indexOf('[hwf v11] response query auto=true precheck=true') !== -1, r.logs);
   const n = reroute({ url: QUERY, method: 'POST', id: 'b2', headers: {}, body: 'hitopid=' + JND491 + '&licenseReq=' + LIC });
-  check('request: phiên bản + cấu hình hiệu lực', n.logs.join('\n').indexOf('[hwf v10] request downloadinfo/query auto=true sign=trial') !== -1, n.logs);
+  check('request: phiên bản + cấu hình hiệu lực', n.logs.join('\n').indexOf('[hwf v11] request downloadinfo/query auto=true sign=trial') !== -1, n.logs);
   check('request: tamper tắt ghi rõ trong banner', n.logs.join('\n').indexOf(' tamper=off') !== -1, n.logs);
   const q = reroute({ url: API + '/v2/getThemeList.do', method: 'POST', headers: {}, body: '' });
   check('endpoint không khớp: không log, không làm gì', q.logs.length === 0 && q.done.url === undefined);
@@ -588,11 +589,12 @@ console.log('== module thật: thay placeholder bằng #!arguments rồi chạy 
     const script = function (name) {
       const line = text.split('\n').filter(function (l) { return l.indexOf(name + ' = ') === 0; })[0];
       // Surge thay {{{tên_tham_số}}} (ba cặp ngoặc) bằng giá trị tương ứng của #!arguments
-      const arg = /argument="([^"]*)"/.exec(line)[1].replace(/\{\{\{(\w+)\}\}\}/g, function (m, k) { return values[k] === undefined ? m : values[k]; });
+      const argMatch = /argument="([^"]*)"/.exec(line);     // script API (hwf-api) không có argument
+      const arg = argMatch ? argMatch[1].replace(/\{\{\{(\w+)\}\}\}/g, function (m, k) { return values[k] === undefined ? m : values[k]; }) : '';
       const path2 = /script-path=([^,]+)/.exec(line)[1];
       return { argument: arg, scriptPath: path2 };
     };
-    return { values: values, reroute: script('hwf-reroute'), store: script('hwf-store') };
+      return { values: values, reroute: script('hwf-reroute'), store: script('hwf-store'), api: script('hwf-api') };
   };
   const trialBody = JSON.stringify({ resultinfo: 'success', result: { content: { huid: 'H', hitopId: ASTRO, version: '2.1.3', deviceId: 'D', watchContentHash: 'F', status: '2', recycle: '0' }, contentSign: 'ab'.repeat(384) } });
   [
@@ -602,11 +604,12 @@ console.log('== module thật: thay placeholder bằng #!arguments rồi chạy 
     ['huawei-watchface-exp-b.sgmodule', 'trial', '1'],
     ['huawei-watchface-exp-b0.sgmodule', 'trial', '0'],
     ['huawei-watchface-exp-n.sgmodule', 'none', undefined],
+    ['huawei-watchface-iphone.sgmodule', 'trial', undefined],
   ].forEach(function (row) {
     const m = readModule(row[0]);
     check(row[0] + ': placeholder được thay hết', !/[{}]{3}/.test(m.reroute.argument) && !/[{}]{3}/.test(m.store.argument), [m.reroute.argument.slice(0, 80), m.store.argument]);
-    const vRe = new RegExp('\\?v=' + 10 + '$');
-    check(row[0] + ': script-path là bản ' + 10, vRe.test(m.reroute.scriptPath) && vRe.test(m.store.scriptPath), [m.reroute.scriptPath, m.store.scriptPath]);
+    const vRe = new RegExp('\\?v=' + 11 + '$');
+    check(row[0] + ': script-path là bản ' + 11, vRe.test(m.reroute.scriptPath) && vRe.test(m.store.scriptPath) && vRe.test(m.api.scriptPath), [m.reroute.scriptPath, m.store.scriptPath, m.api.scriptPath]);
     const st = makeStore();
     const ra = m.reroute.argument, sa = m.store.argument;
     const detail = store({ url: DETAIL, id: 'm0' }, { status: 200, body: detailBody }, { store: st, argument: sa });
@@ -629,6 +632,58 @@ console.log('== module thật: thay placeholder bằng #!arguments rồi chạy 
       check(row[0] + ': status "2" -> "' + row[2] + '"', sr.done.body !== undefined && JSON.parse(sr.done.body).result.content.status === row[2] && sr.notes.length === 1, sr.notes);
     }
   });
+}
+
+console.log('== API cho app iPhone (http://hwf.bridge) và dữ liệu mà hai script kia giữ ==');
+{
+  const PUB = 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA0DgnMscs1b46JKV0iSbLCUC+8R//cuHIS4ACICalIYR5Q6k/4ks/z4K/bJcP0gHbCCzPnvlBWa1op2Tx7XuZ5+XW1No8cQI4Fku6d9QMVvYtSqwe4IHZ6iLJi42DZje+mSRgJzEgqEVe8RkqdetejAyUDUrvTRk9J7MyPVDKqmTv0eUz2psjYDh4XpoSF7wnXZXXzk69l7PJ+aSqEOmfjluXCCNRsn+iUwAUVv5TxDRokgauExh8skvRhAS4ow0s4UZ1lOoGrdHzTw3Y8Ufaw7C3kZXaGuX4OFiXw1n+FfWtBZxlKWR+PVX8SB3Yjg1ztoIw6NWPzdaAS016iN3O0wIDAQAB';
+  const api = function (url, init) {
+    const r = run(apiSrc, { $request: { url: url, method: 'GET', headers: {}, id: 'a1' }, $persistentStore: makeStore(init || {}) });
+    return { done: r.done, body: r.done.response ? JSON.parse(r.done.response.body) : null, status: r.done.response && r.done.response.status };
+  };
+  let r = api('http://hwf.bridge/faces');
+  check('/faces: rỗng khi chưa có gì', r.status === 200 && r.body.faces.length === 0 && r.done.response.headers['Content-Type'].indexOf('application/json') === 0, r.done);
+  r = api('http://hwf.bridge/license?hitopId=2187143733');
+  check('/license chưa có: 404 với gợi ý', r.status === 404 && /no license/.test(r.body.error), r.done);
+  r = api('http://hwf.bridge/license?hitopId=abc');
+  check('/license hitopId sai: 400', r.status === 400, r.done);
+  r = api('http://hwf.bridge/other');
+  check('đường dẫn lạ: 404, không đi ra mạng', r.status === 404 && r.done.response, r.done);
+  const kept = { 'hwf-ids': '2187143733|2177195735|2187143733', 'hwf-license-2187143733': 'L'.repeat(800), 'hwf-downurl-2187143733': 'https://cdn/x.hwt?s=1',
+    'hwf-facever-2187143733': '2.1.1', 'hwf-lictime-2187143733': '1795000000000' };
+  r = api('http://hwf.bridge/faces', kept);
+  check('/faces: liệt kê mỗi mặt một lần, kèm license/downUrl/version/time', JSON.stringify(r.body.faces) === JSON.stringify([
+    { hitopId: '2187143733', version: '2.1.1', downUrl: 'https://cdn/x.hwt?s=1', license: true, time: 1795000000000 },
+    { hitopId: '2177195735', version: '', downUrl: '', license: false, time: 0 }]), r.body);
+  r = api('http://hwf.bridge/license?hitopId=2187143733', kept);
+  check('/license: trả licenseResp và downUrl', r.status === 200 && r.body.licenseResp === 'L'.repeat(800) && r.body.downUrl === 'https://cdn/x.hwt?s=1' && r.body.hitopId === '2187143733', r.body);
+  r = api('http://hwf.bridge/license?hitopId=2177195735', kept);
+  check('/license của mặt chỉ có trong danh sách mà chưa có license: 404', r.status === 404, r.done);
+
+  // reroute ghi hwf-ids / hwf-lictime- khi xin được license, và hwf-faceid-<id> khi bridge
+  const st = makeStore({ ['hwf-bridge-' + ASTRO]: ASTRO_PID + '|2.1.3|' + Date.now(), ['hwf-face-' + ASTRO]: ASTRO_PID + '|2.1.3' });
+  const stub2 = { post: function (o, cb) { cb(null, { status: 200 }, JSON.stringify({ resultcode: '0', licenseResp: 'L'.repeat(900) })); }, get: function (o, cb) { cb(null, { status: 200 }, JSON.stringify({ resultcode: '0', licenseResp: 'L'.repeat(900) })); } };
+  reroute({ url: QUERY, method: 'POST', id: 'x1', headers: {}, body: nativeBody }, { store: st, argument: 'export=' + ASTRO + ';export_pubkey=' + PUB, http: stub2 });
+  check('xin được license -> nhớ mặt vào hwf-ids và hwf-lictime-', st.get('hwf-ids') === ASTRO && /^\d{12,}$/.test(String(st.get('hwf-lictime-' + ASTRO))) && st.get('hwf-license-' + ASTRO) === 'L'.repeat(900), st.get('hwf-ids'));
+  check('bridge native query -> ghi hwf-faceid-<id>', st.get('hwf-faceid-x1') === ASTRO, st.get('hwf-faceid-x1'));
+  // store: response apply của chính request đó -> giữ địa chỉ file
+  const inj = store({ url: APPLY, id: 'x1' }, { status: 200, body: JSON.stringify({ resultcode: '0', resultinfo: 'Success', licenseResp: 'LR', downUrl: 'https://cdn/astro.hwt?sig=9', cipherVersion: '2', hashCode: '' }) }, { store: st });
+  check('apply response: hwf-downurl-<hitopId> = downUrl, hwf-facever- từ cache, cờ faceid dùng rồi xoá',
+    st.get('hwf-downurl-' + ASTRO) === 'https://cdn/astro.hwt?sig=9' && st.get('hwf-facever-' + ASTRO) === '2.1.3' && st.get('hwf-faceid-x1') === undefined, st.get('hwf-downurl-' + ASTRO));
+  check('apply response vẫn được chuẩn hoá như trước', JSON.parse(inj.done.body).isOrdered === '0');
+  // lượt bridge thường (không export) không giữ địa chỉ
+  const st3 = makeStore({ 'hwf-rerouted-plain': String(Date.now()), 'hwf-faceid-plain': ASTRO });
+  store({ url: APPLY, id: 'plain' }, { status: 200, body: applyOk }, { store: st3 });
+  check('không export -> không giữ downUrl, cờ faceid vẫn được dọn', st3.get('hwf-downurl-' + ASTRO) === undefined && st3.get('hwf-faceid-plain') === undefined);
+  // mặt free: địa chỉ lấy từ response queryfree, hitopId từ URL
+  const st4 = makeStore({ 'hwf-export-free1': 'L'.repeat(900) });
+  store({ url: API + '/tis/service/v2/downloadinfo/queryfree?hitopid=2177195735&licenseReq=' + LIC, id: 'free1' },
+    { status: 200, body: JSON.stringify({ resultcode: '0', resultinfo: 'Success', licenseResp: 'APP', downUrl: 'https://cdn/f.hwt?sig=2', hashCode: '' }) }, { store: st4 });
+  check('queryfree + export: giữ downUrl của mặt free', st4.get('hwf-downurl-2177195735') === 'https://cdn/f.hwt?sig=2', st4.get('hwf-downurl-2177195735'));
+  // địa chỉ giả của pre-check không bao giờ được giữ
+  const st5 = makeStore({ 'hwf-export-fake': 'L'.repeat(900), 'hwf-faceid-fake': ASTRO });
+  store({ url: APPLY, id: 'fake' }, { status: 200, body: JSON.stringify({ resultcode: '0', licenseResp: 'LR', downUrl: 'https://hwf-bridge.invalid/download' }) }, { store: st5 });
+  check('downUrl giả (placeholder) không được giữ', st5.get('hwf-downurl-' + ASTRO) === undefined);
 }
 
 console.log(passed + ' passed, ' + failures + ' failed');

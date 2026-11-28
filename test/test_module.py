@@ -7,7 +7,7 @@ from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parent.parent
 OWNER, REPO, BRANCH = "devanenWl", "hw", "main"
-VERSION = 10  # phải khớp HWF_VERSION trong scripts/*.js và ?v= trong script-path
+VERSION = 11  # phải khớp HWF_VERSION trong scripts/*.js và ?v= trong script-path
 RAW = f"https://raw.githubusercontent.com/{OWNER}/{REPO}/{BRANCH}"
 API = "https://api-dra.theme.dbankcloud.com/servicesupport/theme"
 JND491 = "2183629533-3e660348253a4a56af00-2.1.1"
@@ -16,6 +16,7 @@ JND491 = "2183629533-3e660348253a4a56af00-2.1.1"
 MODULES = {
     "huawei-watchface.sgmodule": ("trial", "off", "none"),
     "huawei-watchface-mars.sgmodule": ("trial", "off", "2187143733"),
+    "huawei-watchface-iphone.sgmodule": ("trial", "off", "*"),     # cho app iPhone: lấy key mọi mặt + địa chỉ file
     "huawei-watchface-exp-a.sgmodule": ("normal", "off", "none"),   # thí nghiệm a: để nguyên operateType 0
     "huawei-watchface-exp-b.sgmodule": ("trial", "1", "none"),      # thí nghiệm b: status "2" -> "1"
     "huawei-watchface-exp-b0.sgmodule": ("trial", "0", "none"),     # thí nghiệm b, dự phòng: status "2" -> "0"
@@ -37,7 +38,9 @@ SHOULD_MATCH_RESPONSE = [
     API + "/v2/getDetailResourceInfo.do",
     API + "/v2/service/resource/getresourcesign",  # từ bản 9: log status, và thí nghiệm tamper
 ]
+SHOULD_MATCH_API = ["http://hwf.bridge/faces", "http://hwf.bridge/license?hitopId=2187143733"]
 SHOULD_NOT_MATCH = [
+    "http://hwf.bridge.evil.example/faces", "http://hwf.bridge/faces/extra", "https://example.com/?u=http://hwf.bridge/faces",
     "http://api-dra.theme.dbankcloud.com.evil.example" + API + "/tis/service/v2/experience/apply",
     "https://contentcenter-vali-dra.dbankcdn.com/pvt_16/x/encrypted_2_ABC.hwt?HW-CC-KV=V1",
     "https://metrics-dra.dt.dbankcloud.com/webv2",
@@ -105,28 +108,37 @@ def parse_arguments(line):
 def validate(name, text, is_module, defaults=None):
     print(f"== {name} ==")
     lines = script_lines(text)
-    check("có 2 script (hwf-reroute, hwf-store)", set(lines) == {"hwf-reroute", "hwf-store"}, list(lines))
+    check("có 3 script (hwf-reroute, hwf-store, hwf-api)", set(lines) == {"hwf-reroute", "hwf-store", "hwf-api"}, list(lines))
     expect = {
         "hwf-reroute": ("http-request", SHOULD_MATCH_REQUEST, ("faces", "precheck_fix", "trial_sign", "sign_tamper", "auto", "export_faces", "export_pubkey")),
         "hwf-store": ("http-response", SHOULD_MATCH_RESPONSE, ("faces", "precheck_fix", "auto", "sign_tamper")),
+        "hwf-api": ("http-request", SHOULD_MATCH_API, ()),
     }
     for script, (kind, urls, placeholders) in expect.items():
         p = parse_params(lines.get(script, ""))
         check(f"{script}: type", p.get("type") == kind, p.get("type"))
-        check(f"{script}: requires-body=true", p.get("requires-body") == "true")
+        if script != "hwf-api":
+            check(f"{script}: requires-body=true", p.get("requires-body") == "true")
         check(f"{script}: timeout hợp lệ", p.get("timeout", "").isdigit() and int(p["timeout"]) >= 5, p.get("timeout"))
         check(f"{script}: debug=true (log hiện trong ghi chú)", p.get("debug") == "true", p.get("debug"))
-        path = "scripts/" + script + ".js"
+        path = "scripts/" + ("hwf-export-api.js" if script == "hwf-api" else script + ".js")
         check(f"{script}: script-path trỏ tới repo", p.get("script-path") == f"{RAW}/{path}?v={VERSION}", p.get("script-path"))
         check(f"{script}: file script tồn tại", (ROOT / path).is_file())
         arg = p.get("argument", "")
-        check(f"{script}: argument được bọc trong dấu ngoặc kép", arg.startswith('"') and arg.endswith('"'), arg)
-        check(f"{script}: argument không chứa dấu phẩy", "," not in arg)
+        if script == "hwf-api":
+            check("hwf-api: không có argument, không requires-body", "argument=" not in lines[script] and "requires-body" not in lines[script], lines[script])
+        if script != "hwf-api":
+            check(f"{script}: argument được bọc trong dấu ngoặc kép", arg.startswith('"') and arg.endswith('"'), arg)
+            check(f"{script}: argument không chứa dấu phẩy", "," not in arg)
         if is_module:
             check(f"{script}: argument dùng placeholder cho mọi tham số", all("{{{%s}}}" % k in arg for k in placeholders), arg)
             check(f"{script}: argument không còn giá trị literal của tham số", not re.search(r"(^|;)(faces|precheck|sign|tamper|auto|export|export_pubkey)=[^;{]", arg), arg)
         else:
-            check(f"{script}: argument là giá trị literal", "{{{" not in arg and f"faces={JND491}" in arg and "auto=true" in arg and "tamper=off" in arg, arg)
+            if script == "hwf-api": arg = '"-"'   # script API không có argument: bỏ qua các kiểm tra về argument
+            if script != "hwf-api":
+                check(f"{script}: argument là giá trị literal", "{{{" not in arg and f"faces={JND491}" in arg and "auto=true" in arg and "tamper=off" in arg, arg)
+            else:
+                check(f"{script}: (profile) không có argument", "argument=" not in lines[script], lines[script])
             if script == "hwf-reroute":
                 check(f"{script}: profile mặc định trial + export tắt", "sign=trial" in arg and "export=none;export_pubkey=" in arg, arg)
             else:
@@ -164,6 +176,8 @@ for f in ("hwf-reroute.js", "hwf-store.js"):
     src = (ROOT / "scripts" / f).read_text(encoding="utf-8")
     check(f"scripts/{f}: HWF_VERSION khớp module", f"const HWF_VERSION = {VERSION};" in src)
     check(f"scripts/{f}: đọc khoá tamper", "key === 'tamper'" in src)
+api_src = (ROOT / "scripts" / "hwf-export-api.js").read_text(encoding="utf-8")
+check("scripts/hwf-export-api.js: có mặt", "hwf.bridge" in api_src and "$done({ response:" in api_src)
 
 names = []
 for mod, defaults in MODULES.items():

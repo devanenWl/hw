@@ -9,7 +9,7 @@ License vẫn do server Huawei cấp; script chỉ đổi request/response ở p
 ## Cài (một chạm)
 
 ```
-surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface.sgmodule%3Fv%3D10
+surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface.sgmodule%3Fv%3D11
 ```
 
 1. **Nếu đã cài bản cũ: xoá module cũ trước** (Modules → vuốt trái để xoá). Giá trị tham số được lưu theo module, và
@@ -18,7 +18,7 @@ surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%
 3. Bật module; trong profile chính phải bật **MITM** và đã cài CA.
 4. Tắt hẳn rồi mở lại Huawei Health (trang store được cache), mở mặt trả phí bất kỳ → nút chuyển thành **Cài đặt**.
 
-`?v=10` ở cuối link (và ở cuối mỗi `script-path` trong module) là số phiên bản. Surge cache script theo URL, nên mỗi lần
+`?v=11` ở cuối link (và ở cuối mỗi `script-path` trong module) là số phiên bản. Surge cache script theo URL, nên mỗi lần
 script đổi, số này tăng để máy bạn chắc chắn tải bản mới.
 
 Muốn tách hẳn khỏi profile đang dùng, có [profile mẫu](profile/huawei-watchface.conf) (mọi lưu lượng đi `DIRECT`):
@@ -30,10 +30,10 @@ surge:///install-config?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%
 ## Bản cài sẵn cho Mars Trajectory (không cần chỉnh gì)
 
 ```
-surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface-mars.sgmodule%3Fv%3D10
+surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface-mars.sgmodule%3Fv%3D11
 ```
 
-Giống module thường (bản 10) nhưng `export_faces` mặc định là `2187143733`: cài Mars Trajectory qua bridge thì license cho khoá của ta
+Giống module thường (bản 11) nhưng `export_faces` mặc định là `2187143733`: cài Mars Trajectory qua bridge thì license cho khoá của ta
 được thêm vào **response JSON** của request `experience/apply` dưới field `hwf_export_license` (app bỏ qua field lạ; trong HAR lấy
 nguyên vẹn). Xoá module thường trước khi bật bản này (hai module cùng lúc sẽ tranh script).
 
@@ -90,6 +90,35 @@ Trang store là một H5 (`watchFace/X59PCZNHRmi_WjPs8Iot1w`). Với app bản D
 
 Script ghi `1` ở chỗ đầu và `"0"` ở chỗ sau.
 
+## Dùng với app iPhone (thay thế mặt trực tiếp trên band, không Android)
+
+Bản 11 thêm một địa chỉ mà **chính Surge trả lời**, không có server nào sau tên đó, để app iPhone (bản riêng của
+[HuaSideload](https://github.com/burak4arslan/huawei-watch-sideload-ios)) tự lấy đủ dữ liệu rồi thay thế mặt qua Bluetooth:
+
+```
+surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface-iphone.sgmodule%3Fv%3D11
+```
+
+Module này lấy content key của **mọi** mặt cài qua bridge (`export_faces: *`) và giữ địa chỉ file đã mã hoá.
+
+| Request từ app | Surge trả |
+|---|---|
+| `GET http://hwf.bridge/faces` | `{"faces":[{"hitopId","version","downUrl","license":true,"time"}]}` |
+| `GET http://hwf.bridge/license?hitopId=…` | `{"hitopId","licenseResp","downUrl"}`; 404 nếu chưa có license |
+
+Cách dùng:
+
+1. Cài module trên (chỉ một module HWF cùng lúc). Trong Huawei Health, cài mặt trả phí **một lần** như thường — lượt cài qua
+   bridge vừa lấy license cho khoá của ta, vừa giữ `downUrl` của file mã hoá. (Mặt đó vẫn là bản dùng thử trên band và sẽ
+   bị gỡ: đây chỉ là bước lấy dữ liệu.)
+2. Mở app iPhone → tab Install → **Load from Surge…** → chọn mặt. App tải file mã hoá từ `downUrl`, mở license bằng khoá
+   riêng, giải mã ngay trên điện thoại.
+3. **Read the faces on the watch** → chọn một mặt thường (vd. một mặt free) → **Replace**: app gửi `watchface.bin` của mặt
+   mới vào slot đó (cách của WristMirror, xem mục Hạn chế).
+
+Dữ liệu trong `$persistentStore` cho việc này: `hwf-ids` (danh sách mặt đã xuất license), `hwf-license-<hitopId>`,
+`hwf-downurl-<hitopId>`, `hwf-facever-<hitopId>`, `hwf-lictime-<hitopId>`.
+
 ## Lấy content key để giải mã `.hwt` (thử nghiệm)
 
 MITM không "thấy" được content key: license trên mạng chỉ chứa `ENCR_KEY` đã bị mã hoá bằng một session key, session key
@@ -122,14 +151,14 @@ cùng lúc** (xoá hoặc tắt module Huawei WatchFace Bridge / Mars trước).
 |---|---|---|---|
 | B | `trial_sign=trial`, `sign_tamper=1` | Chứng thực dùng thử nhưng `status` bị sửa `"2" → "1"`, chữ ký giữ nguyên: band còn áp mặt không? | **Không.** Band từ chối ngay (3 lượt, HAR 22:22): mã 100007/100014 "band kiểm chữ ký thất bại", app hiện "Xác minh không thành công tệp tin mặt đồng hồ. Hãy thử áp dụng lại." |
 | A | `trial_sign=normal` | App xin chứng thực **kiểu thường** (`operateType 0`) cho một mặt chưa mua: server trả `status` gì, band có nhận không? | Server trả **`status "1"`, `recycle "1"`** kèm chữ ký hợp lệ (2 lượt, HAR 22:27), nhưng **band từ chối y như B**. |
-| N | `trial_sign=none` | Không kèm chứng thực nào (Surge trả `getresourcesign` rỗng, app không gửi tag 8): band có nhận lệnh áp mặt không chữ ký không? | **Chưa kiểm** |
+| N | `trial_sign=none` | Không kèm chứng thực nào (Surge trả `getresourcesign` rỗng, app không gửi tag 8): band có nhận lệnh áp mặt không chữ ký không? | **Không.** Band từ chối y hệt A và B. Nhưng một **cập nhật của mặt đã có** thì band nhận (WristMirror trên Android chạy được trên band này) → app iPhone làm theo cách đó |
 | B0 | `trial_sign=trial`, `sign_tamper=0` | Như B nhưng sửa thành `"0"`. | Chưa chạy; không cần nữa vì B đã bị từ chối vì chữ ký. |
 
 ```
-surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface-exp-n.sgmodule%3Fv%3D10
-surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface-exp-a.sgmodule%3Fv%3D10
-surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface-exp-b.sgmodule%3Fv%3D10
-surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface-exp-b0.sgmodule%3Fv%3D10
+surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface-exp-n.sgmodule%3Fv%3D11
+surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface-exp-a.sgmodule%3Fv%3D11
+surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface-exp-b.sgmodule%3Fv%3D11
+surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface-exp-b0.sgmodule%3Fv%3D11
 ```
 
 Cách làm, cho mỗi thí nghiệm:
@@ -159,10 +188,11 @@ module thường.
   (`status "2"`), nên band coi mặt là **bản dùng thử**: mặt bị gỡ sau vài phút, và cài một mặt thử khác sẽ thay mặt đang thử.
   Đây là giới hạn của cách "lấy license qua dùng thử", không phải lỗi của script. Thử `trial_sign = normal` rồi `none` để
   biết server trả gì cho chứng thực kiểu thường ở mặt chưa mua, và band phản ứng ra sao.
-- **Đã kiểm trên máy thật (bản 9)**: thí nghiệm A và B, xem mục "Phản thử". **Bản 10**: thêm thông báo cho `trial_sign=none` và module N — chưa kiểm trên máy thật.
+- **Đã kiểm trên máy thật (bản 9, 10)**: thí nghiệm A, B, N, xem mục "Phản thử". **Bản 11**: địa chỉ `hwf.bridge` và module iPhone —
+  **chưa kiểm trên máy thật**. Thay thế slot bằng WristMirror (Android) thì người dùng đã chạy được trên TUM-B49 7.0.0.123.
   Phần sửa response của `sign_tamper` được giới hạn trong đúng một ký tự của `status`, chỉ áp cho lượt cài đã bridge, và tự kiểm
   lại rằng chữ ký cùng mọi trường khác không đổi.
-- Logic script được kiểm bằng Node (207 case, gồm kịch bản end-to-end và chạy thử chính các file module); pipeline giải mã được kiểm bằng dữ liệu tổng hợp
+- Logic script được kiểm bằng Node (229 case, gồm kịch bản end-to-end và chạy thử chính các file module); pipeline giải mã được kiểm bằng dữ liệu tổng hợp
   (`python3 research/selflic_selftest.py`).
 - **Lỗi đã sửa ở bản 4**: từ bản 2, script response lấy `hitopid` từ body của request, nhưng ở `http-response` script
   Surge không cung cấp `$request.body` (chỉ có `url`, `method`, `headers`, `id`) nên pre-check bị bỏ qua im lặng và nút
@@ -173,8 +203,8 @@ module thường.
 - Request native iOS cho `downloadinfo/query` là POST form (đã thấy trong HAR 18:44): `productId`, `ver`, `hitopid`,
   `licenseReq`, `isZip`, `isFontGzip`, `type`, `screen`, `verify`, …
 - Chỉ xử lý host `api-dra.theme.dbankcloud.com` (vùng DRA). Vùng khác phải đổi `pattern` và hostname MITM.
-- **Kiểm tra nhanh module đã đúng bản chưa**: mỗi request liên quan có một dòng `[hwf v10] request …` /
-  `[hwf v10] response …` trong ghi chú của Surge (HTTP capture → chọn request → Notes), kèm cấu hình đang hiệu lực
+- **Kiểm tra nhanh module đã đúng bản chưa**: mỗi request liên quan có một dòng `[hwf v11] request …` /
+  `[hwf v11] response …` trong ghi chú của Surge (HTTP capture → chọn request → Notes), kèm cấu hình đang hiệu lực
   (`auto=… precheck=… sign=… tamper=…`). Không thấy dòng này ở `downloadinfo/query` hay `getDetailResourceInfo.do` nghĩa là
   module trên máy vẫn là bản cũ.
 
@@ -187,6 +217,9 @@ huawei-watchface-exp-a.sgmodule   module thí nghiệm A  (trial_sign=normal)
 huawei-watchface-exp-b.sgmodule   module thí nghiệm B  (sign_tamper=1)
 huawei-watchface-exp-b0.sgmodule  module thí nghiệm B0 (sign_tamper=0)
 huawei-watchface-exp-n.sgmodule    module thí nghiệm N  (trial_sign=none)
+huawei-watchface-iphone.sgmodule    module cho app iPhone: lấy key của MỌI mặt + địa chỉ file
+scripts/hwf-export-api.js           http-request: trả lời http://hwf.bridge/faces và /license cho app iPhone
+tools/gen_modules.py                sinh lại bảy file .sgmodule từ một mẫu (VERSION ở đầu file)
 profile/huawei-watchface.conf    profile mẫu độc lập
 scripts/hwf-reroute.js           http-request: bước 3, 5
 scripts/hwf-store.js             http-response: bước 1, 2, 4, 6 + getBuySourceByIds

@@ -38,11 +38,15 @@
 //   hwf-rerouted-<id>     timestamp                   set here, consumed by hwf-store.js for the same $request.id
 //   hwf-signreq-<id>      hitopId|signMode|timestamp  set here for the getresourcesign of a bridged download (modes trial and
 //                                                   normal); consumed by hwf-store.js for the same $request.id
+//   hwf-faceid-<id>       hitopId                     set here when a native download is bridged; consumed by hwf-store.js,
+//                                                   which keeps the download address under hwf-downurl-<hitopId>
+//   hwf-ids               hitopId|hitopId|…          every face a license was exported for; read by hwf-export-api.js
+//   hwf-lictime-<hitopId> timestamp                  when the license was exported
 //
 // The app sends form bodies as RAW "k=v&..." (no URL-encoding), so forms are parsed
 // and rebuilt without any decode/encode step: licenseReq stays byte-identical.
 
-const HWF_VERSION = 10;
+const HWF_VERSION = 11;
 const HWF_DEFAULT_FACES = '2183629533-3e660348253a4a56af00-2.1.1'; // JND491
 const HWF_MARK_TTL_MS = 10 * 60 * 1000;
 const HWF_BRIDGE_TTL_MS = 30 * 60 * 1000;
@@ -323,6 +327,14 @@ function hwfPubKeyB64(value) {
   return hwfB64url(bytes).replace(/-/g, '+').replace(/_/g, '/');
 }
 
+// A face with an exported license, for the list the iPhone app reads (hwf-export-api.js)
+function hwfRememberFace(hitopId) {
+  const ids = String(hwfStoreRead('hwf-ids') || '').split('|').filter(Boolean);
+  if (ids.indexOf(hitopId) === -1) ids.push(hitopId);
+  hwfStoreWrite(ids.join('|'), 'hwf-ids');
+  hwfStoreWrite(String(Date.now()), hwfSafeKey('hwf-lictime-', hitopId));
+}
+
 function hwfExportWanted(cfg, hitopId) {
   return !!cfg.exportPub && !!hitopId && (cfg.exportAll || cfg.exportFaces[hitopId] === true);
 }
@@ -381,6 +393,7 @@ function hwfRunExport(spec, hitopId, proceed, exportKey) {
         console.log('[hwf-export] ' + hitopId + ' resultcode=' + j.resultcode + ' resultinfo=' + j.resultinfo + ' licenseResp length=' + lic.length);
         if (lic) {
           hwfStoreWrite(lic, hwfSafeKey('hwf-license-', hitopId)); // also kept on the phone
+          hwfRememberFace(hitopId);
           hwfStoreWrite(lic, exportKey);                            // picked up by hwf-store.js for this request id
           hwfLogLong('[hwf-export] ' + hitopId + ' licenseResp', lic);
         } else {
@@ -532,6 +545,7 @@ function hwfRunExport(spec, hitopId, proceed, exportKey) {
   const applyPath = base.replace('/tis/service/v2/downloadinfo/query', HWF_APPLY_PATH);
   hwfStoreWrite(String(Date.now()), hwfSafeKey('hwf-sign-', hitopId));
   hwfStoreWrite(String(Date.now()), hwfSafeKey('hwf-rerouted-', req.id));
+  hwfStoreWrite(hitopId, hwfSafeKey('hwf-faceid-', req.id));   // hwf-store.js keeps the download address for this face
   console.log('[hwf] downloadinfo/query -> experience/apply for ' + hitopId + ' (' + productId + ', ver ' + version + ')');
 
   const result = isGet ? { url: applyPath + '?' + form }
