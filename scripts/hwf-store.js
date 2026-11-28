@@ -26,9 +26,9 @@
 //   hwf-rerouted-<id>     timestamp                   set by hwf-reroute.js; consumed here for the same $request.id
 //
 // Config comes from $argument, produced by the module's parameter table:
-//   faces=<hitopId>-<productId>-<version>|...;precheck=true;sign=true;auto=true
+//   faces=<hitopId>-<productId>-<version>|...;precheck=true;auto=true   (`sign` is read by hwf-reroute.js only)
 
-const HWF_VERSION = 4;
+const HWF_VERSION = 5;
 const HWF_DEFAULT_FACES = '2183629533-3e660348253a4a56af00-2.1.1'; // JND491
 const HWF_MARK_TTL_MS = 10 * 60 * 1000;
 const HWF_PRE_TTL_MS = 2 * 60 * 1000;
@@ -45,7 +45,7 @@ function hwfBool(value, fallback) {
 }
 
 function hwfParseConfig(raw) {
-  const cfg = { faces: {}, auto: true, precheck: true, sign: true };
+  const cfg = { faces: {}, auto: true, precheck: true }; // the sign request is handled by hwf-reroute.js
   const text = typeof raw === 'string' ? raw.trim() : '';
   const faceTokens = [];
   const tokens = text.split(';');
@@ -58,7 +58,6 @@ function hwfParseConfig(raw) {
     const value = token.slice(eq + 1).trim();
     if (key === 'faces') faceTokens.push(value);
     else if (key === 'precheck') cfg.precheck = hwfBool(value, true);
-    else if (key === 'sign') cfg.sign = hwfBool(value, true);
     else if (key === 'auto') cfg.auto = hwfBool(value, true);
   }
   // No faces= token at all (or no argument) -> the built-in default list.

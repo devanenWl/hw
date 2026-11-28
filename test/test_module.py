@@ -7,7 +7,7 @@ from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parent.parent
 OWNER, REPO, BRANCH = "devanenWl", "hw", "main"
-VERSION = 4  # phải khớp HWF_VERSION trong scripts/*.js và ?v= trong script-path
+VERSION = 5  # phải khớp HWF_VERSION trong scripts/*.js và ?v= trong script-path
 RAW = f"https://raw.githubusercontent.com/{OWNER}/{REPO}/{BRANCH}"
 API = "https://api-dra.theme.dbankcloud.com/servicesupport/theme"
 
@@ -96,9 +96,9 @@ def validate(name, text, is_module):
         check(f"{script}: argument được bọc trong dấu ngoặc kép", arg.startswith('"') and arg.endswith('"'), arg)
         check(f"{script}: argument không chứa dấu phẩy", "," not in arg)
         if is_module:
-            check(f"{script}: argument dùng placeholder", all("{{{%s}}}" % k in arg for k in ("faces", "precheck_fix", "trial_sign", "auto")), arg)
+            check(f"{script}: argument dùng placeholder", all("{{{%s}}}" % k in arg for k in (("faces", "precheck_fix", "trial_sign", "auto") if script == "hwf-reroute" else ("faces", "precheck_fix", "auto"))), arg)
         else:
-            check(f"{script}: argument là giá trị literal", "{{{" not in arg and "faces=2183629533-3e660348253a4a56af00-2.1.1" in arg and "auto=true" in arg and "sign=true" in arg, arg)
+            check(f"{script}: argument là giá trị literal", "{{{" not in arg and "faces=2183629533-3e660348253a4a56af00-2.1.1" in arg and "auto=true" in arg and (("sign=trial" in arg) if script == "hwf-reroute" else ("sign=" not in arg)), arg)
         rx = re.compile(p.get("pattern", ""))
         for u in urls:
             check(f"{script}: khớp {u.rsplit('/', 1)[-1]}", rx.search(u) is not None)
@@ -115,7 +115,7 @@ def validate(name, text, is_module):
         names = [a.partition(":")[0] for a in args.split(",")]
         check("#!arguments khai báo đủ tham số", sorted(names) == ["auto", "faces", "precheck_fix", "trial_sign"], names)
         check("mặc định faces của JND491", args.startswith("faces:2183629533-3e660348253a4a56af00-2.1.1,"), args)
-        check("mặc định auto/precheck_fix/trial_sign = true", all(f"{k}:true" in args for k in ("auto", "precheck_fix", "trial_sign")), args)
+        check("mặc định auto:true, precheck_fix:true, trial_sign:trial", "auto:true" in args and "precheck_fix:true" in args and "trial_sign:trial" in args, args)
     else:
         check("profile có FINAL", re.search(r"^FINAL,DIRECT$", text, re.M) is not None)
 

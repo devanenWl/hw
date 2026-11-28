@@ -232,8 +232,16 @@ console.log('== reroute: getresourcesign (trial_sign) ==');
   const st2 = makeStore({ ['hwf-sign-' + ASTRO]: String(Date.now() - 11 * MIN) });
   const r5 = reroute(signReq(ASTRO, '0'), { store: st2 });
   check('cờ quá hạn -> không đổi và được dọn', r5.done.body === undefined && st2.has('hwf-sign-' + ASTRO) === false);
-  const r6 = reroute(signReq(ASTRO, '0'), { store: makeStore({ ['hwf-sign-' + ASTRO]: String(Date.now()) }), argument: 'sign=false' });
-  check('trial_sign=tắt -> không đổi', r6.done.body === undefined);
+  const r6 = reroute(signReq(ASTRO, '0'), { store: makeStore({ ['hwf-sign-' + ASTRO]: String(Date.now()) }), argument: 'sign=normal' });
+  check('sign=normal -> không đổi request', r6.done.body === undefined && r6.done.response === undefined);
+  const r7 = reroute(signReq(ASTRO, '0'), { store: makeStore({ ['hwf-sign-' + ASTRO]: String(Date.now()) }), argument: 'sign=none' });
+  check('sign=none: trả response rỗng ngay tại Surge, không gửi lên server', r7.done.response && r7.done.response.status === 200 && r7.done.response.body === '' && r7.done.body === undefined, r7.done);
+  const r8 = reroute(signReq('999', '0'), { store: makeStore({ ['hwf-sign-' + ASTRO]: String(Date.now()) }), argument: 'sign=none' });
+  check('sign=none: mặt ngoài bridge -> vẫn không đụng', r8.done.response === undefined && r8.done.body === undefined);
+  const r9 = reroute(signReq(ASTRO, '0'), { store: makeStore({ ['hwf-sign-' + ASTRO]: String(Date.now()) }), argument: 'sign=bogus' });
+  check('giá trị lạ -> về trial', JSON.parse(r9.done.body).operateType === '1');
+  const r10 = reroute(signReq(ASTRO, '0'), { store: makeStore({ ['hwf-sign-' + ASTRO]: String(Date.now()) }), argument: 'faces=x-y;precheck=true;signfix=false;allpaid=false' });
+  check('khoá cũ signfix=false bị bỏ qua -> trial', JSON.parse(r10.done.body).operateType === '1');
 }
 
 console.log('== store: response apply / sign / getBuySourceByIds ==');
@@ -295,9 +303,9 @@ console.log('== module cũ vẫn lưu tham số cũ (allpaid=false; signfix=fals
 console.log('== log banner ==');
 {
   const r = precheck(makeStore(), 'b1', pageLoadPrecheck, denied);
-  check('response: phiên bản + cấu hình hiệu lực', r.logs.join('\n').indexOf('[hwf v4] response query auto=true precheck=true') !== -1, r.logs);
+  check('response: phiên bản + cấu hình hiệu lực', r.logs.join('\n').indexOf('[hwf v5] response query auto=true precheck=true') !== -1, r.logs);
   const n = reroute({ url: QUERY, method: 'POST', id: 'b2', headers: {}, body: 'hitopid=' + JND491 + '&licenseReq=' + LIC });
-  check('request: phiên bản + cấu hình hiệu lực', n.logs.join('\n').indexOf('[hwf v4] request downloadinfo/query auto=true sign=true') !== -1, n.logs);
+  check('request: phiên bản + cấu hình hiệu lực', n.logs.join('\n').indexOf('[hwf v5] request downloadinfo/query auto=true sign=trial') !== -1, n.logs);
   const q = reroute({ url: API + '/tis/service/v2/downloadinfo/queryfree?hitopid=' + JND491, method: 'GET', headers: {}, body: '' });
   check('endpoint không khớp: không log, không làm gì', q.logs.length === 0 && q.done.url === undefined);
 }

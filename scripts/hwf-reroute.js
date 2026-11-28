@@ -1,10 +1,15 @@
 // Surge http-request script — Huawei Health watchface bridge (request side)
 //
 //   downloadinfo/query (native, with licenseReq) -> experience/apply for bridged faces
-//   getresourcesign                           -> operateType "0" -> "1" right after a bridged download (sign)
+//   getresourcesign                           -> sign mode for a bridged download (see HWF sign modes below)
 //
 // Config comes from $argument, produced by the module's parameter table:
-//   faces=<hitopId>-<productId>-<version>|<hitopId>-<productId>-<version>;precheck=true;sign=true;auto=true
+//   faces=<hitopId>-<productId>-<version>|<hitopId>-<productId>-<version>;precheck=true;sign=trial;auto=true
+//
+// sign modes (what the phone forwards to the band as TLV tag 8):
+//   trial  ask the server for the try-out type (operateType 0 -> 1); the band then treats the face as a try-out
+//   normal leave the request alone (operateType 0); the server answers for an unowned face however it answers
+//   none   answer the request locally with an empty body, so no signature is attached at all
 // (`:` is accepted as the field separator too.)
 //
 // Shared state in $persistentStore (plain names, no path separators):
@@ -19,7 +24,7 @@
 // The app sends form bodies as RAW "k=v&..." (no URL-encoding), so forms are parsed
 // and rebuilt without any decode/encode step: licenseReq stays byte-identical.
 
-const HWF_VERSION = 4;
+const HWF_VERSION = 5;
 const HWF_DEFAULT_FACES = '2183629533-3e660348253a4a56af00-2.1.1'; // JND491
 const HWF_MARK_TTL_MS = 10 * 60 * 1000;
 const HWF_BRIDGE_TTL_MS = 30 * 60 * 1000;
@@ -32,8 +37,15 @@ function hwfBool(value, fallback) {
   return fallback;
 }
 
+function hwfSignMode(value) {
+  const v = String(value).toLowerCase();
+  if (v === 'none' || v === 'block') return 'none';
+  if (v === 'normal' || v === 'false' || v === '0' || v === 'no') return 'normal';
+  return 'trial'; // "", "trial", "true", "1", anything unknown
+}
+
 function hwfParseConfig(raw) {
-  const cfg = { faces: {}, auto: true, precheck: true, sign: true };
+  const cfg = { faces: {}, auto: true, precheck: true, signMode: 'trial' };
   const text = typeof raw === 'string' ? raw.trim() : '';
   const faceTokens = [];
   const tokens = text.split(';');
@@ -46,7 +58,7 @@ function hwfParseConfig(raw) {
     const value = token.slice(eq + 1).trim();
     if (key === 'faces') faceTokens.push(value);
     else if (key === 'precheck') cfg.precheck = hwfBool(value, true);
-    else if (key === 'sign') cfg.sign = hwfBool(value, true);
+    else if (key === 'sign') cfg.signMode = hwfSignMode(value);
     else if (key === 'auto') cfg.auto = hwfBool(value, true);
   }
   // No faces= token at all (or no argument) -> the built-in default list.
@@ -176,18 +188,23 @@ function hwfHeadersForBody(headers, body) {
   // Only `faces`, `precheck`, `sign`, `auto` are read; `allpaid`/`signfix` from an older module are ignored,
   // so values saved with that module cannot switch the bridge off.
   console.log('[hwf v' + HWF_VERSION + '] request ' + (isSign ? 'getresourcesign' : 'downloadinfo/query') +
-    ' auto=' + cfg.auto + ' sign=' + cfg.sign + ' faces=' + Object.keys(cfg.faces).length);
+    ' auto=' + cfg.auto + ' sign=' + cfg.signMode + ' faces=' + Object.keys(cfg.faces).length);
 
   // ---- getresourcesign: ask for the sign type the server issues for an unowned face ----
   // The phone does not read this response; it forwards it verbatim to the band (TLV tag 8),
   // which verifies the signature itself, so the response must stay untouched.
   if (isSign) {
-    if (!cfg.sign || method !== 'POST') return $done({});
+    if (cfg.signMode === 'normal' || method !== 'POST') return $done({});
     let j;
     try { j = JSON.parse(req.body || '{}'); } catch (e) { return $done({}); }
     const hid = j && j.hitopId !== undefined ? String(j.hitopId) : '';
     if (!hid || String(j.operateType) !== '0') return $done({});
     if (!hwfIsFresh(hwfSafeKey('hwf-sign-', hid), HWF_MARK_TTL_MS)) return $done({});
+    if (cfg.signMode === 'none') {
+      // Empty body: the app caches nothing as the signature and sends the command without TLV tag 8.
+      console.log('[hwf v' + HWF_VERSION + '] getresourcesign ' + hid + ': answered locally with an empty body');
+      return $done({ response: { status: 200, headers: { 'Content-Type': 'application/json;charset=UTF-8' }, body: '' } });
+    }
     j.operateType = '1';
     const signBody = JSON.stringify(j);
     console.log('[hwf] getresourcesign ' + hid + ': operateType 0 -> 1 (bridged install)');
