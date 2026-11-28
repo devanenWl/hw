@@ -7,9 +7,19 @@ from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parent.parent
 OWNER, REPO, BRANCH = "devanenWl", "hw", "main"
-VERSION = 8  # phải khớp HWF_VERSION trong scripts/*.js và ?v= trong script-path
+VERSION = 9  # phải khớp HWF_VERSION trong scripts/*.js và ?v= trong script-path
 RAW = f"https://raw.githubusercontent.com/{OWNER}/{REPO}/{BRANCH}"
 API = "https://api-dra.theme.dbankcloud.com/servicesupport/theme"
+JND491 = "2183629533-3e660348253a4a56af00-2.1.1"
+
+# Mặc định bắt buộc của mỗi module: trial_sign, sign_tamper, export_faces.
+MODULES = {
+    "huawei-watchface.sgmodule": ("trial", "off", "none"),
+    "huawei-watchface-mars.sgmodule": ("trial", "off", "2187143733"),
+    "huawei-watchface-exp-a.sgmodule": ("normal", "off", "none"),   # thí nghiệm a: để nguyên operateType 0
+    "huawei-watchface-exp-b.sgmodule": ("trial", "1", "none"),      # thí nghiệm b: status "2" -> "1"
+    "huawei-watchface-exp-b0.sgmodule": ("trial", "0", "none"),     # thí nghiệm b, dự phòng: status "2" -> "0"
+}
 
 SHOULD_MATCH_REQUEST = [
     API + "/tis/service/v2/downloadinfo/query",
@@ -24,11 +34,13 @@ SHOULD_MATCH_RESPONSE = [
     API + "/tis/service/v2/experience/apply",
     API + "/tis/service/v2/getBuySourceByIds",
     API + "/v2/getDetailResourceInfo.do",
+    API + "/v2/service/resource/getresourcesign",  # từ bản 9: log status, và thí nghiệm tamper
 ]
 SHOULD_NOT_MATCH = [
     "http://api-dra.theme.dbankcloud.com.evil.example" + API + "/tis/service/v2/experience/apply",
     "https://contentcenter-vali-dra.dbankcdn.com/pvt_16/x/encrypted_2_ABC.hwt?HW-CC-KV=V1",
     "https://metrics-dra.dt.dbankcloud.com/webv2",
+    API + "/tis/service/v2/downloadinfo/queryfree-extra",
 ]
 
 failures = 0
@@ -77,19 +89,32 @@ def parse_params(params):
     return out
 
 
-def validate(name, text, is_module):
+def parse_arguments(line):
+    # #!arguments = name:value,name:value (giá trị không chứa dấu phẩy)
+    out, order = {}, []
+    for part in line.split(","):
+        name, sep, value = part.partition(":")
+        if not sep:
+            continue
+        out[name.strip()] = value.strip()
+        order.append(name.strip())
+    return out, order
+
+
+def validate(name, text, is_module, defaults=None):
     print(f"== {name} ==")
     lines = script_lines(text)
     check("có 2 script (hwf-reroute, hwf-store)", set(lines) == {"hwf-reroute", "hwf-store"}, list(lines))
     expect = {
-        "hwf-reroute": ("http-request", SHOULD_MATCH_REQUEST),
-        "hwf-store": ("http-response", SHOULD_MATCH_RESPONSE),
+        "hwf-reroute": ("http-request", SHOULD_MATCH_REQUEST, ("faces", "precheck_fix", "trial_sign", "sign_tamper", "auto", "export_faces", "export_pubkey")),
+        "hwf-store": ("http-response", SHOULD_MATCH_RESPONSE, ("faces", "precheck_fix", "auto", "sign_tamper")),
     }
-    for script, (kind, urls) in expect.items():
+    for script, (kind, urls, placeholders) in expect.items():
         p = parse_params(lines.get(script, ""))
         check(f"{script}: type", p.get("type") == kind, p.get("type"))
         check(f"{script}: requires-body=true", p.get("requires-body") == "true")
         check(f"{script}: timeout hợp lệ", p.get("timeout", "").isdigit() and int(p["timeout"]) >= 5, p.get("timeout"))
+        check(f"{script}: debug=true (log hiện trong ghi chú)", p.get("debug") == "true", p.get("debug"))
         path = "scripts/" + script + ".js"
         check(f"{script}: script-path trỏ tới repo", p.get("script-path") == f"{RAW}/{path}?v={VERSION}", p.get("script-path"))
         check(f"{script}: file script tồn tại", (ROOT / path).is_file())
@@ -97,14 +122,18 @@ def validate(name, text, is_module):
         check(f"{script}: argument được bọc trong dấu ngoặc kép", arg.startswith('"') and arg.endswith('"'), arg)
         check(f"{script}: argument không chứa dấu phẩy", "," not in arg)
         if is_module:
-            check(f"{script}: argument dùng placeholder", all("{{{%s}}}" % k in arg for k in (("faces", "precheck_fix", "trial_sign", "auto", "export_faces", "export_pubkey") if script == "hwf-reroute" else ("faces", "precheck_fix", "auto"))), arg)
+            check(f"{script}: argument dùng placeholder cho mọi tham số", all("{{{%s}}}" % k in arg for k in placeholders), arg)
+            check(f"{script}: argument không còn giá trị literal của tham số", not re.search(r"(^|;)(faces|precheck|sign|tamper|auto|export|export_pubkey)=[^;{]", arg), arg)
         else:
-            check(f"{script}: argument là giá trị literal", "{{{" not in arg and "faces=2183629533-3e660348253a4a56af00-2.1.1" in arg and "auto=true" in arg and (("sign=trial" in arg and "export=none;export_pubkey=" in arg) if (script == "hwf-reroute" and not is_module) else (("sign=trial" in arg and "export={{{export_faces}}};export_pubkey={{{export_pubkey}}}" in arg) if script == "hwf-reroute" else ("sign=" not in arg))), arg)
+            check(f"{script}: argument là giá trị literal", "{{{" not in arg and f"faces={JND491}" in arg and "auto=true" in arg and "tamper=off" in arg, arg)
+            if script == "hwf-reroute":
+                check(f"{script}: profile mặc định trial + export tắt", "sign=trial" in arg and "export=none;export_pubkey=" in arg, arg)
+            else:
+                check(f"{script}: profile: script response không nhận `sign`", "sign=" not in arg, arg)
         rx = re.compile(p.get("pattern", ""))
         for u in urls:
             check(f"{script}: khớp {u.rsplit('/', 1)[-1]}", rx.search(u) is not None)
-        not_match = SHOULD_NOT_MATCH + ([] if kind == "http-request" else [API + "/v2/service/resource/getresourcesign"])
-        for u in not_match:
+        for u in SHOULD_NOT_MATCH:
             check(f"{script}: KHÔNG khớp {u.rsplit('/', 1)[-1]}", rx.search(u) is None, u)
     mitm = re.search(r"^\[MITM\]\s*$\n(?:^\s*#.*\n)*^hostname\s*=\s*(.+)$", text, re.M)
     check("[MITM] hostname khai báo host API", mitm is not None and "api-dra.theme.dbankcloud.com" in mitm.group(1))
@@ -112,32 +141,43 @@ def validate(name, text, is_module):
         check("[MITM] hostname dùng %APPEND%", mitm is not None and "%APPEND%" in mitm.group(1))
         for key in ("name", "desc", "arguments", "arguments-desc"):
             check(f"metadata #!{key}", re.search(rf"^#!{key}=.+$", text, re.M) is not None)
-        args = re.search(r"^#!arguments=(.+)$", text, re.M).group(1)
-        names = [a.partition(":")[0] for a in args.split(",")]
-        check("#!arguments khai báo đủ tham số", sorted(names) == ["auto", "export_faces", "export_pubkey", "faces", "precheck_fix", "trial_sign"], names)
-        check("mặc định faces của JND491", args.startswith("faces:2183629533-3e660348253a4a56af00-2.1.1,"), args)
-        check("mặc định auto:true, precheck_fix:true, trial_sign:trial", "auto:true" in args and "precheck_fix:true" in args and "trial_sign:trial" in args, args)
-        check("#!arguments không chứa + / = (tránh Surge bỏ qua dòng)", not any(c in args for c in "+/="), args[-60:])
-        pk = re.search(r"export_pubkey:([0-9a-f]+)$", args)
-        check("export_pubkey mặc định là khoá RSA của ta (hex, 588 ký tự)", pk is not None and len(pk.group(1)) == 588, args[-60:])
-        if is_module:
-            check("export_faces mặc định đúng theo module", ("export_faces:2187143733" in args) if "mars" in name else ("export_faces:none" in args), args[:80])
+        args_line = re.search(r"^#!arguments=(.+)$", text, re.M).group(1)
+        args, order = parse_arguments(args_line)
+        check("#!arguments khai báo đủ tham số", sorted(order) == ["auto", "export_faces", "export_pubkey", "faces", "precheck_fix", "sign_tamper", "trial_sign"], order)
+        check("mặc định faces của JND491 đứng đầu", args.get("faces") == JND491, args.get("faces"))
+        check("mặc định auto:true, precheck_fix:true", args.get("auto") == "true" and args.get("precheck_fix") == "true", args)
+        trial, tamper, export = defaults
+        check(f"mặc định trial_sign:{trial}, sign_tamper:{tamper}, export_faces:{export}",
+              args.get("trial_sign") == trial and args.get("sign_tamper") == tamper and args.get("export_faces") == export, args)
+        check("#!arguments không chứa + / = (tránh Surge bỏ qua dòng)", not any(c in args_line for c in "+/="), args_line[-60:])
+        pk = re.search(r"export_pubkey:([0-9a-f]+)$", args_line)
+        check("export_pubkey mặc định là khoá RSA của ta (hex, 588 ký tự), đứng cuối", pk is not None and len(pk.group(1)) == 588, args_line[-60:])
+        desc_line = re.search(r"^#!arguments-desc=(.+)$", text, re.M).group(1)
+        check("#!arguments-desc nhắc tới sign_tamper", "sign_tamper" in desc_line)
     else:
         check("profile có FINAL", re.search(r"^FINAL,DIRECT$", text, re.M) is not None)
 
 
-for mod, is_mod in (("huawei-watchface.sgmodule", True), ("huawei-watchface-mars.sgmodule", True), ("profile/huawei-watchface.conf", False)):
-    validate(mod, (ROOT / mod).read_text(encoding="utf-8"), is_mod)
-
-module_url = f"{RAW}/huawei-watchface.sgmodule?v={VERSION}"
-mars_url = f"{RAW}/huawei-watchface-mars.sgmodule?v={VERSION}"
-profile_url = f"{RAW}/profile/huawei-watchface.conf"
-print("== link cài ==")
+print("== scripts ==")
 for f in ("hwf-reroute.js", "hwf-store.js"):
-    check(f"scripts/{f}: HWF_VERSION khớp module", f"const HWF_VERSION = {VERSION};" in (ROOT / "scripts" / f).read_text(encoding="utf-8"))
-print("module :", "surge:///install-module?url=" + quote(module_url, safe=""))
-print("mars   :", "surge:///install-module?url=" + quote(mars_url, safe=""))
-print("profile:", "surge:///install-config?url=" + quote(profile_url, safe=""))
+    src = (ROOT / "scripts" / f).read_text(encoding="utf-8")
+    check(f"scripts/{f}: HWF_VERSION khớp module", f"const HWF_VERSION = {VERSION};" in src)
+    check(f"scripts/{f}: đọc khoá tamper", "key === 'tamper'" in src)
+
+names = []
+for mod, defaults in MODULES.items():
+    text = (ROOT / mod).read_text(encoding="utf-8")
+    validate(mod, text, True, defaults)
+    names.append(re.search(r"^#!name=(.+)$", text, re.M).group(1))
+check("mỗi module một tên riêng (để phân biệt trong danh sách module của Surge)", len(set(names)) == len(names), names)
+validate("profile/huawei-watchface.conf", (ROOT / "profile/huawei-watchface.conf").read_text(encoding="utf-8"), False)
+
+print("== link cài ==")
+for mod in MODULES:
+    url = f"{RAW}/{mod}?v={VERSION}"
+    print(f"{mod:36s}: surge:///install-module?url=" + quote(url, safe=""))
+profile_url = f"{RAW}/profile/huawei-watchface.conf"
+print(f"{'profile/huawei-watchface.conf':36s}: surge:///install-config?url=" + quote(profile_url, safe=""))
 
 print("FAILED" if failures else "OK")
 sys.exit(1 if failures else 0)

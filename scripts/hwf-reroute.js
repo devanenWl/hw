@@ -7,12 +7,18 @@
 // Config comes from $argument, produced by the module's parameter table:
 //   faces=<hitopId>-<productId>-<version>|<hitopId>-<productId>-<version>;precheck=true;sign=trial;auto=true
 //   export=<hitopId>|<hitopId> (or *);export_pubkey=<SPKI RSA public key, hex or base64>
+//   tamper=1 | 0   (off unless set; see below)
 //
 // sign modes (what the phone forwards to the band as TLV tag 8):
 //   trial  ask the server for the try-out type (operateType 0 -> 1); the band then treats the face as a try-out
 //   normal leave the request alone (operateType 0); the server answers for an unowned face however it answers
 //   none   answer the request locally with an empty body, so no signature is attached at all
 // (`:` is accepted as the field separator too.)
+//
+// tamper is an experiment, carried out by hwf-store.js: in the getresourcesign response of a bridged download it
+// rewrites content.status "2" (try-out) to "1" or "0" and leaves contentSign as the server signed it. The phone
+// forwards the whole response to the band without reading it, so whether the band still applies the face shows
+// whether the band verifies the server signature. Without `tamper` the response is never modified.
 //
 // Key export (off unless `export` names the face and `export_pubkey` is set): a second license request is sent
 // with a licenseReq of our own, carrying an RSA public key whose private half stays offline. The returned
@@ -30,11 +36,13 @@
 //   hwf-pre-<id>         hitopId|productId|isZip|timestamp  set here for an H5 pre-check (the response script cannot
 //                                                   read the request body); consumed by hwf-store.js
 //   hwf-rerouted-<id>     timestamp                   set here, consumed by hwf-store.js for the same $request.id
+//   hwf-signreq-<id>      hitopId|signMode|timestamp  set here for the getresourcesign of a bridged download (modes trial and
+//                                                   normal); consumed by hwf-store.js for the same $request.id
 //
 // The app sends form bodies as RAW "k=v&..." (no URL-encoding), so forms are parsed
 // and rebuilt without any decode/encode step: licenseReq stays byte-identical.
 
-const HWF_VERSION = 8;
+const HWF_VERSION = 9;
 const HWF_DEFAULT_FACES = '2183629533-3e660348253a4a56af00-2.1.1'; // JND491
 const HWF_MARK_TTL_MS = 10 * 60 * 1000;
 const HWF_BRIDGE_TTL_MS = 30 * 60 * 1000;
@@ -57,8 +65,17 @@ function hwfSignMode(value) {
   return 'trial'; // "", "trial", "true", "1", anything unknown
 }
 
+// The status value to write over "2" in the getresourcesign response; '' = the response is never modified.
+// Only "1" and "0" switch it on: anything else (also a placeholder the module did not substitute) leaves it off.
+function hwfTamperStatus(value) {
+  const v = String(value === undefined || value === null ? '' : value).trim().toLowerCase();
+  if (v === '0' || v === 'free') return '0';
+  if (v === '1' || v === 'owned') return '1';
+  return '';
+}
+
 function hwfParseConfig(raw) {
-  const cfg = { faces: {}, auto: true, precheck: true, signMode: 'trial', exportAll: false, exportFaces: {}, exportPub: '' };
+  const cfg = { faces: {}, auto: true, precheck: true, signMode: 'trial', tamperStatus: '', exportAll: false, exportFaces: {}, exportPub: '' };
   const text = typeof raw === 'string' ? raw.trim() : '';
   const faceTokens = [];
   const tokens = text.split(';');
@@ -72,6 +89,7 @@ function hwfParseConfig(raw) {
     if (key === 'faces') faceTokens.push(value);
     else if (key === 'precheck') cfg.precheck = hwfBool(value, true);
     else if (key === 'sign') cfg.signMode = hwfSignMode(value);
+    else if (key === 'tamper') cfg.tamperStatus = hwfTamperStatus(value);
     else if (key === 'auto') cfg.auto = hwfBool(value, true);
     else if (key === 'export') {
       if (value === '*' || value === 'all') cfg.exportAll = true;
@@ -393,7 +411,8 @@ function hwfRunExport(spec, hitopId, proceed, exportKey) {
   // so values saved with that module cannot switch the bridge off.
   console.log('[hwf v' + HWF_VERSION + '] request ' + (isSign ? 'getresourcesign' : isFree ? 'downloadinfo/queryfree' : 'downloadinfo/query') +
     ' auto=' + cfg.auto + ' sign=' + cfg.signMode + ' faces=' + Object.keys(cfg.faces).length +
-    ' export=' + (cfg.exportAll ? '*' : Object.keys(cfg.exportFaces).join('|') || 'off') + (cfg.exportPub ? '+key' : ''));
+    ' export=' + (cfg.exportAll ? '*' : Object.keys(cfg.exportFaces).join('|') || 'off') + (cfg.exportPub ? '+key' : '') +
+    ' tamper=' + (cfg.tamperStatus ? 'status-' + cfg.tamperStatus : 'off'));
 
   // ---- downloadinfo/queryfree: free face, nothing to bridge; only the optional key export ----
   if (isFree) {
@@ -410,10 +429,10 @@ function hwfRunExport(spec, hitopId, proceed, exportKey) {
   }
 
   // ---- getresourcesign: ask for the sign type the server issues for an unowned face ----
-  // The phone does not read this response; it forwards it verbatim to the band (TLV tag 8),
-  // which verifies the signature itself, so the response must stay untouched.
+  // The phone does not read this response; it forwards it verbatim to the band (TLV tag 8). By default the
+  // response is never modified (hwf-store.js only logs the status the server issued); with `tamper` it is an experiment.
   if (isSign) {
-    if (cfg.signMode === 'normal' || method !== 'POST') return $done({});
+    if (method !== 'POST') return $done({});
     let j;
     try { j = JSON.parse(req.body || '{}'); } catch (e) { return $done({}); }
     const hid = j && j.hitopId !== undefined ? String(j.hitopId) : '';
@@ -423,6 +442,12 @@ function hwfRunExport(spec, hitopId, proceed, exportKey) {
       // Empty body: the app caches nothing as the signature and sends the command without TLV tag 8.
       console.log('[hwf v' + HWF_VERSION + '] getresourcesign ' + hid + ': answered locally with an empty body');
       return $done({ response: { status: 200, headers: { 'Content-Type': 'application/json;charset=UTF-8' }, body: '' } });
+    }
+    // Tell hwf-store.js which face this is: the response script cannot read the request body.
+    hwfStoreWrite(hid + '|' + cfg.signMode + '|' + String(Date.now()), hwfSafeKey('hwf-signreq-', req.id));
+    if (cfg.signMode === 'normal') {
+      console.log('[hwf v' + HWF_VERSION + '] getresourcesign ' + hid + ': request left as sent (operateType 0)');
+      return $done({});
     }
     j.operateType = '1';
     const signBody = JSON.stringify(j);

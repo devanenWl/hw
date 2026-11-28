@@ -7,6 +7,8 @@
 //   experience/apply, downloadinfo/queryfree : add `hwf_export_license` = license issued for our own key (key export)
 //   getDetailResourceInfo.do         : learn hitopId -> productId|version (nothing is modified)
 //   getBuySourceByIds                : isOrdered 0 -> 1 for the configured faces (HERE 1 = purchased)
+//   getresourcesign (bridged download): log the status the server issued; pass the body through unchanged. With
+//                                      `tamper`, an experiment: content.status "2" -> "1"/"0", contentSign untouched
 //
 // How the H5 store decides (watchFace bundle X59PCZNHRmi_WjPs8Iot1w, WatchDial.vue):
 //   querySingleDialHasBuy():  Query response isOrdered === "0"  -> addBuyHistory  (button becomes "install")
@@ -26,11 +28,14 @@
 //                                                   readable here); consumed by fixPrecheck()
 //   hwf-rerouted-<id>     timestamp                   set by hwf-reroute.js; consumed here for the same $request.id
 //   hwf-export-<id>       licenseResp JWT             set by hwf-reroute.js (key export); consumed here for the same $request.id
+//   hwf-signreq-<id>      hitopId|signMode|timestamp  set by hwf-reroute.js for the getresourcesign of a bridged download;
+//                                                   consumed here for the same $request.id
 //
 // Config comes from $argument, produced by the module's parameter table:
-//   faces=<hitopId>-<productId>-<version>|...;precheck=true;auto=true   (`sign` is read by hwf-reroute.js only)
+//   faces=<hitopId>-<productId>-<version>|...;precheck=true;auto=true;tamper=1   (`sign` is read by hwf-reroute.js only)
+// tamper: the status written over "2" in the getresourcesign response ("1" or "0"); missing/off = never modify it.
 
-const HWF_VERSION = 8;
+const HWF_VERSION = 9;
 const HWF_DEFAULT_FACES = '2183629533-3e660348253a4a56af00-2.1.1'; // JND491
 const HWF_MARK_TTL_MS = 10 * 60 * 1000;
 const HWF_PRE_TTL_MS = 2 * 60 * 1000;
@@ -46,8 +51,16 @@ function hwfBool(value, fallback) {
   return fallback;
 }
 
+// Same rule as hwfTamperStatus() in hwf-reroute.js: only "1" and "0" switch the experiment on.
+function hwfTamperStatus(value) {
+  const v = String(value === undefined || value === null ? '' : value).trim().toLowerCase();
+  if (v === '0' || v === 'free') return '0';
+  if (v === '1' || v === 'owned') return '1';
+  return '';
+}
+
 function hwfParseConfig(raw) {
-  const cfg = { faces: {}, auto: true, precheck: true }; // the sign request is handled by hwf-reroute.js
+  const cfg = { faces: {}, auto: true, precheck: true, tamperStatus: '' }; // the sign request is handled by hwf-reroute.js
   const text = typeof raw === 'string' ? raw.trim() : '';
   const faceTokens = [];
   const tokens = text.split(';');
@@ -61,6 +74,7 @@ function hwfParseConfig(raw) {
     if (key === 'faces') faceTokens.push(value);
     else if (key === 'precheck') cfg.precheck = hwfBool(value, true);
     else if (key === 'auto') cfg.auto = hwfBool(value, true);
+    else if (key === 'tamper') cfg.tamperStatus = hwfTamperStatus(value);
   }
   // No faces= token at all (or no argument) -> the built-in default list.
   // An explicit empty faces= means "no explicitly listed face" (auto still applies).
@@ -73,6 +87,15 @@ function hwfParseConfig(raw) {
     cfg.faces[hitopId] = { productId: productId, version: fields.length > 2 ? fields[2].trim() : '' };
   }
   return cfg;
+}
+
+// A short banner on the phone for the sign experiments (never for the default trial flow).
+function hwfNotify(title, subtitle, text) {
+  try {
+    if (typeof $notification !== 'undefined' && $notification && typeof $notification.post === 'function') {
+      $notification.post(title, subtitle, text);
+    }
+  } catch (e) { /* a failed banner must not touch the response */ }
 }
 
 function hwfStoreRead(key) {
@@ -140,16 +163,19 @@ function hwfUsable(value) {
   const isBuy = hwfEndsWith(path, '/tis/service/v2/getBuySourceByIds');
   const isFree = hwfEndsWith(path, '/tis/service/v2/downloadinfo/queryfree');
   const isDetail = hwfEndsWith(path, '/v2/getDetailResourceInfo.do');
+  const isSign = hwfEndsWith(path, '/v2/service/resource/getresourcesign');
 
   // One line per matched response (visible in the request notes): version and effective configuration.
-  // Only `faces`, `precheck`, `sign`, `auto` are read; `allpaid`/`signfix` from an older module are ignored,
+  // Only `faces`, `precheck`, `sign`, `auto`, `tamper` are read; `allpaid`/`signfix` from an older module are ignored,
   // so values saved with that module cannot switch the bridge off.
-  console.log('[hwf v' + HWF_VERSION + '] response ' + (isApply ? 'apply' : isQuery ? 'query' : isBuy ? 'buy' : isDetail ? 'detail' : isFree ? 'queryfree' : '') +
-    ' auto=' + cfg.auto + ' precheck=' + cfg.precheck + ' faces=' + Object.keys(cfg.faces).length);
+  console.log('[hwf v' + HWF_VERSION + '] response ' + (isApply ? 'apply' : isQuery ? 'query' : isBuy ? 'buy' : isDetail ? 'detail' : isSign ? 'sign' : isFree ? 'queryfree' : '') +
+    ' auto=' + cfg.auto + ' precheck=' + cfg.precheck + ' faces=' + Object.keys(cfg.faces).length +
+    ' tamper=' + (cfg.tamperStatus ? 'status-' + cfg.tamperStatus : 'off'));
 
   let body = resp.body;
   let changed = false;
 
+  if (isSign) return signResponse();
   if (isDetail) {
     learnFaces();
     return $done({});
@@ -181,6 +207,54 @@ function hwfUsable(value) {
   return $done({});
 
   // ---------------------------------------------------------------------------
+
+  // getresourcesign of a bridged download. hwf-reroute.js stashed the face id under $request.id (the request body is
+  // not readable here); without that entry — a free or a purchased face, any other caller — nothing is touched.
+  // Default: log what the server issued and pass the body through byte for byte.
+  // `tamper`: the status becomes a non-try-out value while contentSign stays as the server signed it, so the band
+  // receives a signature that no longer matches its content. Whether the band still applies the face is the measurement.
+  function signResponse() {
+    const info = hwfTakeStamped(hwfSafeKey('hwf-signreq-', req.id), HWF_MARK_TTL_MS);
+    if (info === null) return $done({});
+    const fields = info.split('|');
+    const hitopId = fields[0];
+    const mode = fields.length > 1 ? fields[1] : '';
+    const setting = 'trial_sign=' + mode + ', tamper=' + (cfg.tamperStatus ? 'status ' + cfg.tamperStatus : 'off');
+    const experiment = !!cfg.tamperStatus || mode !== 'trial';
+
+    let j = null;
+    try { j = JSON.parse(body); } catch (e) { j = null; }
+    const content = j && j.result && j.result.content && typeof j.result.content === 'object' ? j.result.content : null;
+    const sign = j && j.result && typeof j.result.contentSign === 'string' ? j.result.contentSign : '';
+    let line;
+    if (!body) line = 'empty body';
+    else if (content) line = 'server status=' + String(content.status) + (sign ? '' : ', no contentSign');
+    else if (j && j.resultcode !== undefined) line = 'server error resultcode=' + String(j.resultcode).slice(0, 12) + ' ' + String(j.resultinfo === undefined ? '' : j.resultinfo).slice(0, 40);
+    else line = 'not the expected JSON (' + body.length + ' chars)';
+    console.log('[hwf] getresourcesign ' + hitopId + ': ' + line + ' [' + mode + ']');
+
+    if (!content || !cfg.tamperStatus || String(content.status) !== '2') {
+      if (experiment) hwfNotify('HWF sign ' + hitopId, line, setting + ' - response untouched');
+      return $done({});
+    }
+    // One character of the body changes; the signature stays exactly as the server signed it.
+    const patched = body.replace(/"status"\s*:\s*"2"/, '"status":"' + cfg.tamperStatus + '"');
+    // The result must equal the server's answer with nothing but result.content.status changed: any difference
+    // (another "status" field hit, a signature byte) means the response is left as it was.
+    const expected = j;
+    expected.result.content.status = cfg.tamperStatus;
+    let after = null;
+    try { after = JSON.parse(patched); } catch (e) { after = null; }
+    if (!after || JSON.stringify(after) !== JSON.stringify(expected)) {
+      console.log('[hwf] getresourcesign ' + hitopId + ': status not found verbatim, response left untouched');
+      hwfNotify('HWF sign ' + hitopId, 'status field not found, response untouched', setting);
+      return $done({});
+    }
+    console.log('[hwf] getresourcesign ' + hitopId + ': TAMPER status 2 -> ' + cfg.tamperStatus + ', contentSign unchanged [' + mode + ']');
+    hwfNotify('HWF sign ' + hitopId + ': TAMPERED', 'status 2 -> ' + cfg.tamperStatus + ', signature unchanged',
+      'trial_sign=' + mode + '. Watch the band: applied? still there after 10 min?');
+    return $done({ body: patched });
+  }
 
   // hitopId -> productId|version, so a bridged apply request can carry the right product.
   function learnFaces() {

@@ -44,13 +44,18 @@ function run(src, env) {
   env = env || {};
   const timers = env.__timers || { setTimeout: function (f) { queue.push(f); return queue.length; }, clearTimeout: function () {} };
   const queue = [];
-  const captured = { done: undefined, logs: [], sandbox: null };
+  const captured = { done: undefined, logs: [], notes: [], sandbox: null };
   const sandbox = {
     console: { log: function (m) { captured.logs.push(String(m)); } },
     $done: function (obj) { captured.done = obj || {}; },
     setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout,
+    // $notification.post(title, subtitle, body) of Surge, recorded instead of shown
+    $notification: { post: function (t, sub, b) { captured.notes.push([t, sub, b]); } },
   };
-  Object.keys(env).forEach(function (key) { if (key !== '__timers') sandbox[key] = env[key]; });
+  Object.keys(env).forEach(function (key) {
+    if (key !== '__timers') sandbox[key] = env[key];
+    if (key === '__nonotify') delete sandbox.$notification; // Surge without $notification: the script must still run
+  });
   vm.createContext(sandbox);
   vm.runInContext(src, sandbox, { timeout: 2000 });
   while (captured.done === undefined && queue.length) queue.shift()();
@@ -241,8 +246,24 @@ console.log('== reroute: getresourcesign (trial_sign) ==');
   const st2 = makeStore({ ['hwf-sign-' + ASTRO]: String(Date.now() - 11 * MIN) });
   const r5 = reroute(signReq(ASTRO, '0'), { store: st2 });
   check('cờ quá hạn -> không đổi và được dọn', r5.done.body === undefined && st2.has('hwf-sign-' + ASTRO) === false);
-  const r6 = reroute(signReq(ASTRO, '0'), { store: makeStore({ ['hwf-sign-' + ASTRO]: String(Date.now()) }), argument: 'sign=normal' });
+  const stN = makeStore({ ['hwf-sign-' + ASTRO]: String(Date.now()) });
+  const r6 = reroute(signReq(ASTRO, '0'), { store: stN, argument: 'sign=normal' });
   check('sign=normal -> không đổi request', r6.done.body === undefined && r6.done.response === undefined);
+  check('sign=normal -> vẫn ghi hitopId|mode cho script response theo $request.id', String(stN.get('hwf-signreq-na')).indexOf(ASTRO + '|normal|') === 0, stN.get('hwf-signreq-na'));
+  check('sign=normal: cờ sign của mặt giữ nguyên (chưa dùng xong)', stN.has('hwf-sign-' + ASTRO));
+  const stN2 = makeStore({ ['hwf-sign-' + ASTRO]: String(Date.now()) });
+  reroute(signReq('999', '0'), { store: stN2, argument: 'sign=normal' });
+  reroute(signReq(ASTRO, '1'), { store: stN2, argument: 'sign=normal' });
+  check('sign=normal: mặt ngoài bridge / operateType đã là 1 -> không ghi gì', stN2.has('hwf-signreq-na') === false);
+  const stN3 = makeStore({ ['hwf-sign-' + ASTRO]: String(Date.now()) });
+  const r6n = reroute({ url: SIGN, method: 'GET', id: 'g9', headers: {}, body: '' }, { store: stN3, argument: 'sign=normal' });
+  check('sign=normal: method không phải POST -> không đụng, không ghi', r6n.done.body === undefined && stN3.has('hwf-signreq-g9') === false);
+  const stT = makeStore({ ['hwf-sign-' + ASTRO]: String(Date.now()) });
+  reroute(signReq(ASTRO, '0'), { store: stT });
+  check('sign=trial -> ghi hitopId|trial cho script response', String(stT.get('hwf-signreq-na')) === ASTRO + '|trial|' + String(stT.get('hwf-signreq-na')).split('|')[2]);
+  const stNone = makeStore({ ['hwf-sign-' + ASTRO]: String(Date.now()) });
+  reroute(signReq(ASTRO, '0'), { store: stNone, argument: 'sign=none' });
+  check('sign=none -> response tự trả, không ghi cho script response', stNone.has('hwf-signreq-na') === false);
   const r7 = reroute(signReq(ASTRO, '0'), { store: makeStore({ ['hwf-sign-' + ASTRO]: String(Date.now()) }), argument: 'sign=none' });
   check('sign=none: trả response rỗng ngay tại Surge, không gửi lên server', r7.done.response && r7.done.response.status === 200 && r7.done.response.body === '' && r7.done.body === undefined, r7.done);
   const r8 = reroute(signReq('999', '0'), { store: makeStore({ ['hwf-sign-' + ASTRO]: String(Date.now()) }), argument: 'sign=none' });
@@ -294,6 +315,101 @@ console.log('== store: response apply / sign / getBuySourceByIds ==');
   check('endpoint khác -> không đổi', r3.done.body === undefined);
 }
 
+console.log('== getresourcesign response: mặc định nguyên vẹn, thí nghiệm tamper, sign=normal ==');
+{
+  const SIGN_PID = 'cna54cdfde39e6d4973b5b7';
+  const signBodyOf = function (status, spaced) {
+    // hình dạng thật của response (HAR 2026-11-28-201524): resultinfo, result.content, contentSign 768 hex
+    const o = { resultinfo: 'success', result: { content: { huid: 'H', hitopId: ASTRO, version: '2.1.3', deviceId: 'D', watchContentHash: 'F', status: status, recycle: '0' },
+      contentSign: 'ab'.repeat(384) } };
+    return JSON.stringify(o, null, spaced ? 0 : undefined).replace(spaced ? /"status": "2"/ : /$^/, '"status": "2"');
+  };
+  const plain = signBodyOf('2');
+  const flow = function (argument, respBody, init, id) {
+    id = id || 't1';
+    const st = makeStore(init || {});
+    const marked = Object.assign({}, init || {}, { ['hwf-sign-' + ASTRO]: String(Date.now()) });
+    const st2 = makeStore(marked);
+    reroute({ url: SIGN, method: 'POST', id: id, headers: { 'content-length': '9' }, body: JSON.stringify({ watchDeviceInfo: { screen: '466*466' }, operateType: '0', version: '2.1.3', hitopId: ASTRO, mode: '0' }) },
+      { store: st2, argument: argument });
+    const out = store({ url: SIGN, id: id }, { status: 200, body: respBody }, { store: st2, argument: argument });
+    out.st = st2;
+    return out;
+  };
+  const withoutStatus = function (text) { return JSON.parse(text).result.content; };
+
+  const d = flow(undefined, plain);
+  check('mặc định (tamper tắt): response sign nguyên vẹn từng byte', d.done.body === undefined, d.done);
+  check('mặc định: log status server trả', d.logs.join('\n').indexOf('[hwf] getresourcesign ' + ASTRO + ': server status=2 [trial]') !== -1, d.logs);
+  check('mặc định (trial): không bật thông báo', d.notes.length === 0, d.notes);
+  check('dữ liệu signreq được dùng rồi xoá', d.st.has('hwf-signreq-t1') === false);
+
+  const t1 = flow('tamper=1', plain);
+  const c1 = JSON.parse(t1.done.body);
+  check('tamper=1: status "2" -> "1"', c1.result.content.status === '1', c1.result.content);
+  check('tamper=1: contentSign giữ nguyên', c1.result.contentSign === 'ab'.repeat(384));
+  const rest = Object.assign({}, c1.result.content); delete rest.status;
+  const orig = JSON.parse(plain); const origRest = Object.assign({}, orig.result.content); delete origRest.status;
+  check('tamper=1: mọi trường khác giữ nguyên', JSON.stringify(rest) === JSON.stringify(origRest) && c1.resultinfo === 'success');
+  check('tamper=1: body chỉ khác đúng 1 ký tự', t1.done.body.length === plain.length && t1.done.body.split('').filter(function (ch, i) { return ch !== plain[i]; }).length === 1);
+  check('tamper=1: log + thông báo TAMPER', t1.logs.join('\n').indexOf('TAMPER status 2 -> 1, contentSign unchanged') !== -1 && t1.notes.length === 1 && t1.notes[0][0].indexOf('TAMPERED') !== -1, t1.notes);
+  check('mọi dòng ghi chú đủ ngắn (<140 ký tự)', t1.logs.every(function (l) { return l.length <= 140; }), t1.logs.filter(function (l) { return l.length > 140; }));
+
+  const t0 = flow('tamper=0', plain);
+  check('tamper=0: status "2" -> "0"', JSON.parse(t0.done.body).result.content.status === '0');
+
+  const sp = flow('tamper=1', signBodyOf('2', true));
+  check('tamper=1: JSON có khoảng trắng ("status": "2") vẫn sửa được', sp.done.body !== undefined && JSON.parse(sp.done.body).result.content.status === '1', sp.done);
+
+  // một field "status":"2" KHÁC đứng trước result.content (không có trong response thật): chỉ đúng trường trong content được sửa
+  const decoy = flow('tamper=1', JSON.stringify({ extra: { status: '2' }, result: JSON.parse(plain).result }), undefined, 't-decoy');
+  check('có field status khác đứng trước -> nhận ra không sửa đúng chỗ, bỏ nguyên vẹn', decoy.done.body === undefined && decoy.notes.length === 1);
+  const nested = flow('tamper=1', JSON.stringify({ result: Object.assign({}, JSON.parse(plain).result, { contentSign: 'a'.repeat(384) }) }), undefined, 't-n');
+  check('chữ ký khác chiều dài: vẫn chỉ đổi status', nested.done.body !== undefined && JSON.parse(nested.done.body).result.contentSign === 'a'.repeat(384));
+  const owned = flow('tamper=1', signBodyOf('0'));
+  check('tamper=1 nhưng server trả status "0" -> không đụng', owned.done.body === undefined && owned.notes.length === 1 && owned.notes[0][1] === 'server status=0', owned.notes);
+
+  const err = flow('tamper=1', '{"resultcode":"11001","resultinfo":"up auth failed."}');
+  check('tamper=1 nhưng server trả lỗi -> nguyên vẹn + thông báo lỗi', err.done.body === undefined && err.notes.length === 1 && String(err.notes[0][1]).indexOf('resultcode=11001') !== -1, err.notes);
+
+  const garbage = flow('tamper=1', '<html>502</html>');
+  check('tamper=1 nhưng body không phải JSON -> nguyên vẹn', garbage.done.body === undefined && garbage.notes.length === 1);
+
+  const n1 = flow('sign=normal', plain);
+  check('sign=normal: request không đổi, response nguyên vẹn', n1.done.body === undefined && n1.st.get('hwf-signreq-t1') === undefined);
+  check('sign=normal: thông báo status server trả (thí nghiệm a)', n1.notes.length === 1 && n1.notes[0][1] === 'server status=2' && n1.notes[0][2].indexOf('trial_sign=normal') === 0, n1.notes);
+  const n2 = flow('sign=normal', '{"resultcode":"11001","resultinfo":"up auth failed."}', undefined, 't2');
+  check('sign=normal, server lỗi: thông báo resultcode, response nguyên vẹn', n2.done.body === undefined && n2.notes.length === 1 && String(n2.notes[0][1]).indexOf('resultcode=11001') !== -1, n2.notes);
+
+  // không có dấu vết từ script request: mặt free / mặt đã mua / người gọi khác -> không bao giờ đụng, kể cả khi tamper bật
+  const stF = makeStore();
+  const f1 = store({ url: SIGN, id: 'free-1' }, { status: 200, body: plain }, { store: stF, argument: 'tamper=1' });
+  check('tamper=1 nhưng không phải lượt bridge -> nguyên vẹn, không thông báo', f1.done.body === undefined && f1.notes.length === 0 && stF.has('hwf-signreq-free-1') === false);
+  const stale = makeStore({ 'hwf-signreq-old': ASTRO + '|trial|' + (Date.now() - 11 * MIN) });
+  const f2 = store({ url: SIGN, id: 'old' }, { status: 200, body: plain }, { store: stale, argument: 'tamper=1' });
+  check('dữ liệu signreq quá hạn -> không sửa và được dọn', f2.done.body === undefined && stale.has('hwf-signreq-old') === false);
+
+  [['tamper=off', ''], ['tamper=none', ''], ['tamper=', ''], ['tamper={{{sign_tamper}}}', ''], ['tamper=2', ''], ['tamper=abc', ''], ['tamper=true', '']].forEach(function (kv) {
+    const r = flow(kv[0], plain, undefined, 'p-' + kv[0].length);
+    check("tham số '" + kv[0] + "' -> tắt (response nguyên vẹn)", r.done.body === undefined);
+  });
+  const broken = flow('tamper=1', plain, {});
+  const run2 = run(storeSrc, { $request: { url: SIGN, method: 'POST', id: 'z9' }, $response: { status: 200, body: plain }, $argument: 'tamper=1',
+    $persistentStore: { read: function () { throw new Error('no store'); }, write: function () { throw new Error('no store'); } } });
+  check('$persistentStore hỏng -> script response vẫn chạy, body nguyên vẹn', run2.done.body === undefined);
+  const run3 = run(storeSrc, { $request: { url: SIGN, method: 'POST', id: 'z8' }, $response: { status: 200, body: '' }, $argument: 'tamper=1' });
+  check('response rỗng (sign=none nếu script response vẫn chạy) -> không lỗi', run3.done.body === undefined);
+  const noNotify = makeStore({ 'hwf-signreq-nn': ASTRO + '|trial|' + Date.now() });
+  const run4 = run(storeSrc, { $request: { url: SIGN, method: 'POST', id: 'nn' }, $response: { status: 200, body: plain }, $argument: 'tamper=1', $persistentStore: noNotify, __nonotify: true });
+  check('không có $notification -> vẫn tamper được', run4.done.body !== undefined && JSON.parse(run4.done.body).result.content.status === '1');
+  const throwing = makeStore({ 'hwf-signreq-tn': ASTRO + '|trial|' + Date.now() });
+  const run5 = run(storeSrc, { $request: { url: SIGN, method: 'POST', id: 'tn' }, $response: { status: 200, body: plain }, $argument: 'tamper=1', $persistentStore: throwing,
+    $notification: { post: function () { throw new Error('banner failed'); } } });
+  check('$notification.post ném lỗi -> response vẫn được sửa', run5.done.body !== undefined && JSON.parse(run5.done.body).result.content.status === '1');
+  check('script response không đọc body của request (vẫn giữ nguyên tắc cũ)', !/req\.body|\$request\.body/.test(storeSrc));
+  void broken; void withoutStatus; void SIGN_PID;
+}
+
 console.log('== module cũ vẫn lưu tham số cũ (allpaid=false; signfix=false) ==');
 {
   const stale = 'faces=2183629533-3e660348253a4a56af00-2.1.1;precheck=true;signfix=false;allpaid=false'; // mặc định của bản module 1
@@ -312,9 +428,10 @@ console.log('== module cũ vẫn lưu tham số cũ (allpaid=false; signfix=fals
 console.log('== log banner ==');
 {
   const r = precheck(makeStore(), 'b1', pageLoadPrecheck, denied);
-  check('response: phiên bản + cấu hình hiệu lực', r.logs.join('\n').indexOf('[hwf v8] response query auto=true precheck=true') !== -1, r.logs);
+  check('response: phiên bản + cấu hình hiệu lực', r.logs.join('\n').indexOf('[hwf v9] response query auto=true precheck=true') !== -1, r.logs);
   const n = reroute({ url: QUERY, method: 'POST', id: 'b2', headers: {}, body: 'hitopid=' + JND491 + '&licenseReq=' + LIC });
-  check('request: phiên bản + cấu hình hiệu lực', n.logs.join('\n').indexOf('[hwf v8] request downloadinfo/query auto=true sign=trial') !== -1, n.logs);
+  check('request: phiên bản + cấu hình hiệu lực', n.logs.join('\n').indexOf('[hwf v9] request downloadinfo/query auto=true sign=trial') !== -1, n.logs);
+  check('request: tamper tắt ghi rõ trong banner', n.logs.join('\n').indexOf(' tamper=off') !== -1, n.logs);
   const q = reroute({ url: API + '/v2/getThemeList.do', method: 'POST', headers: {}, body: '' });
   check('endpoint không khớp: không log, không làm gì', q.logs.length === 0 && q.done.url === undefined);
 }

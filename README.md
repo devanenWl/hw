@@ -9,7 +9,7 @@ License vẫn do server Huawei cấp; script chỉ đổi request/response ở p
 ## Cài (một chạm)
 
 ```
-surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface.sgmodule%3Fv%3D8
+surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface.sgmodule%3Fv%3D9
 ```
 
 1. **Nếu đã cài bản cũ: xoá module cũ trước** (Modules → vuốt trái để xoá). Giá trị tham số được lưu theo module, và
@@ -18,7 +18,7 @@ surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%
 3. Bật module; trong profile chính phải bật **MITM** và đã cài CA.
 4. Tắt hẳn rồi mở lại Huawei Health (trang store được cache), mở mặt trả phí bất kỳ → nút chuyển thành **Cài đặt**.
 
-`?v=8` ở cuối link (và ở cuối mỗi `script-path` trong module) là số phiên bản. Surge cache script theo URL, nên mỗi lần
+`?v=9` ở cuối link (và ở cuối mỗi `script-path` trong module) là số phiên bản. Surge cache script theo URL, nên mỗi lần
 script đổi, số này tăng để máy bạn chắc chắn tải bản mới.
 
 Muốn tách hẳn khỏi profile đang dùng, có [profile mẫu](profile/huawei-watchface.conf) (mọi lưu lượng đi `DIRECT`):
@@ -30,10 +30,10 @@ surge:///install-config?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%
 ## Bản cài sẵn cho Mars Trajectory (không cần chỉnh gì)
 
 ```
-surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface-mars.sgmodule%3Fv%3D8
+surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface-mars.sgmodule%3Fv%3D9
 ```
 
-Giống module thường nhưng `export_faces` mặc định là `2187143733`: cài Mars Trajectory qua bridge thì license cho khoá của ta
+Giống module thường (bản 9) nhưng `export_faces` mặc định là `2187143733`: cài Mars Trajectory qua bridge thì license cho khoá của ta
 được thêm vào **response JSON** của request `experience/apply` dưới field `hwf_export_license` (app bỏ qua field lạ; trong HAR lấy
 nguyên vẹn). Xoá module thường trước khi bật bản này (hai module cùng lúc sẽ tranh script).
 
@@ -50,6 +50,7 @@ chi tiết của module). Không cần sửa file nào.
 | `faces` | `2183629533-3e660348253a4a56af00-2.1.1` | Danh sách mặt **luôn** được bridge dù không có pre-check: `hitopId-productId-version`, nhiều mặt cách nhau bằng `\|`. |
 | `export_faces` | `none` (tắt) | Các mặt cần **lấy content key**: `hitopId` cách nhau bằng `\|`, hoặc `*`. Xem mục bên dưới. |
 | `export_pubkey` | khoá RSA-2048 của repo | Khoá công khai SPKI (hex, base64 cũng được) để server cấp license; private key đi kèm nằm ngoài repo. |
+| `sign_tamper` | `off` (tắt) | **Phản thử.** `1` hoặc `0`: trong chứng thực `getresourcesign` của lượt cài đã bridge, sửa `status "2"` thành giá trị đó, **giữ nguyên chữ ký**. Xem mục "Phản thử" bên dưới. |
 
 (`all_paid`, `sign_fix` là tên cũ từ bản 1; script hiện tại không đọc hai khoá đó.)
 
@@ -72,12 +73,13 @@ Trang store là một H5 (`watchFace/X59PCZNHRmi_WjPs8Iot1w`). Với app bản D
 | 3 | `POST/GET …/downloadinfo/query` (app native, có `licenseReq`) | request | Đổi URL sang `…/experience/apply`, dựng lại body |
 | 4 | response của `experience/apply` | response | Bổ sung trường theo dạng response của `downloadinfo/query` |
 | 5 | `POST …/v2/service/resource/getresourcesign` | request | Theo `trial_sign`: `0 → 1` (trial) / không đụng (normal) / response rỗng (none) cho mặt vừa bridge |
+| 6 | response của `getresourcesign` | response | Ghi lại `status` server cấp; **mặc định trả nguyên từng byte**. Chỉ khi `sign_tamper = 1/0` (phản thử) mới sửa đúng một ký tự của `status`, chữ ký giữ nguyên |
 
 - `licenseReq` do app sinh ra được giữ nguyên từng byte (body form của Huawei không URL-encode).
 - Response lỗi của `experience/apply` được trả nguyên cho app.
 - Mặt **đã mua thật**: pre-check không còn là lỗi "chưa mua" → script không can thiệp.
-- **`getresourcesign` response không bao giờ bị sửa**: app không đọc `status`, nó chuyển nguyên response xuống band
-  (TLV tag 8) và band tự kiểm chữ ký. Sửa `status` sẽ làm chữ ký sai.
+- **`getresourcesign` response mặc định không bao giờ bị sửa**: app không đọc `status`, nó chuyển nguyên response xuống band
+  (TLV tag 8). Sửa `status` sẽ làm chữ ký không khớp nữa — đó chính là phản thử `sign_tamper` (opt-in), xem bên dưới.
 
 **`isOrdered` có hai ngữ nghĩa ngược nhau** (Huawei Health 17.0.10.300 và chính constant của H5):
 
@@ -111,6 +113,45 @@ vào ghi chú request thành các dòng 96 ký tự `licenseResp part i/N`, vì 
 đủ trong response, và Mars Trajectory giải mã được với chữ ký RSA-3072 của Huawei verify OK. Chưa kiểm: thay thế lên band bằng
 WristMirror/harmony-watch-assistant (cần Android), và Health có giữ mặt đã thay sau khi đồng bộ lại không.
 
+## Phản thử: band có kiểm chữ ký của server không?
+
+Chưa ai kiểm trên máy thật xem band **có** từ chối chữ ký sai hay không (phần "band verify chữ ký" tới nay là suy luận từ code app).
+Ba module dưới đây cài sẵn các giá trị để kiểm điều đó, mỗi module là một thí nghiệm. **Chỉ bật một module HWF cùng lúc**
+(xoá hoặc tắt module Huawei WatchFace Bridge / Mars trước).
+
+| Module | Cài sẵn | Trả lời câu hỏi |
+|---|---|---|
+| A | `trial_sign=normal` | App xin chứng thực **kiểu thường** (`operateType 0`) cho một mặt chưa mua: server trả `status` gì, và band giữ mặt bao lâu? |
+| B | `trial_sign=trial`, `sign_tamper=1` | Chứng thực dùng thử nhưng `status` bị sửa `"2" → "1"`, chữ ký giữ nguyên: band còn áp mặt không? |
+| B0 | `trial_sign=trial`, `sign_tamper=0` | Như B nhưng sửa thành `"0"` (giá trị của mặt free). Dự phòng, chỉ chạy khi cần. |
+
+```
+surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface-exp-a.sgmodule%3Fv%3D9
+surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface-exp-b.sgmodule%3Fv%3D9
+surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface-exp-b0.sgmodule%3Fv%3D9
+```
+
+Cách làm, cho mỗi thí nghiệm:
+
+1. Bật đúng một module ở trên, tắt hẳn rồi mở lại Huawei Health (store được cache).
+2. Bật HTTP capture trong Surge. Mở một mặt trả phí **chưa mua** (ví dụ Mars Trajectory) và bấm **Cài đặt**.
+3. Khi lượt cài chạy tới `getresourcesign`, Surge hiện một thông báo ngắn: `HWF sign <hitopId>` ghi `status` server trả,
+   và với B/B0 thêm `TAMPERED status 2 -> 1`. Dòng tương ứng nằm trong ghi chú của request đó trong HTTP capture
+   (`[hwf] getresourcesign …`). Không thấy thông báo: kiểm tra quyền thông báo của Surge, hoặc xem ghi chú request.
+4. Theo dõi band: mặt có hiện không, và **còn sau 10 phút không** (bản dùng thử vẫn bị gỡ sau vài phút). Lưu lại kết quả.
+5. Xuất HAR như mọi khi để đối chiếu.
+
+| Quan sát trên band | Ý nghĩa |
+|---|---|
+| A: server trả `status "0"/"1"` và band giữ mặt > 10 phút | Server cấp chứng thực thường cho mặt chưa mua → xong, không cần gì khác |
+| A: server vẫn trả `status "2"`, band gỡ mặt như bản dùng thử | Server tự biết mặt chưa mua dù `operateType 0` |
+| B/B0: band **không** áp mặt | Chữ ký sai bị từ chối (bởi band, hoặc bởi app iOS) → chỉ còn đường "thay thế slot" |
+| B/B0: band áp mặt nhưng vẫn gỡ sau vài phút | Band phân loại dùng thử theo lệnh BLE chứ không theo `status` |
+| B/B0: band áp mặt và **giữ luôn** | Band không kiểm chữ ký trên đường này → xong, chỉ bằng Surge |
+
+Tệ nhất của các thí nghiệm này là mặt không được cài; app và band vẫn dùng bình thường. Xong thì tắt module thí nghiệm và
+bật lại module thường.
+
 ## Hạn chế / chưa kiểm
 
 - **Đã kiểm trên máy thật (HAR 18:44, bản 4, `trial_sign=trial`)**: bridge cài được mặt — `experience/apply` trả license
@@ -118,7 +159,9 @@ WristMirror/harmony-watch-assistant (cần Android), và Health có giữ mặt 
   (`status "2"`), nên band coi mặt là **bản dùng thử**: mặt bị gỡ sau vài phút, và cài một mặt thử khác sẽ thay mặt đang thử.
   Đây là giới hạn của cách "lấy license qua dùng thử", không phải lỗi của script. Thử `trial_sign = normal` rồi `none` để
   biết server trả gì cho chứng thực kiểu thường ở mặt chưa mua, và band phản ứng ra sao.
-- Logic script được kiểm bằng Node (117 case, gồm kịch bản end-to-end); pipeline giải mã được kiểm bằng dữ liệu tổng hợp
+- **Bản 9 (chưa kiểm trên máy thật)**: `sign_tamper` và ba module thí nghiệm ở trên. Phần sửa response được giới hạn trong
+  đúng một ký tự của `status`, chỉ áp cho lượt cài đã bridge, và tự kiểm lại rằng chữ ký cùng mọi trường khác không đổi.
+- Logic script được kiểm bằng Node (158 case, gồm kịch bản end-to-end); pipeline giải mã được kiểm bằng dữ liệu tổng hợp
   (`python3 research/selflic_selftest.py`).
 - **Lỗi đã sửa ở bản 4**: từ bản 2, script response lấy `hitopid` từ body của request, nhưng ở `http-response` script
   Surge không cung cấp `$request.body` (chỉ có `url`, `method`, `headers`, `id`) nên pre-check bị bỏ qua im lặng và nút
@@ -129,19 +172,22 @@ WristMirror/harmony-watch-assistant (cần Android), và Health có giữ mặt 
 - Request native iOS cho `downloadinfo/query` là POST form (đã thấy trong HAR 18:44): `productId`, `ver`, `hitopid`,
   `licenseReq`, `isZip`, `isFontGzip`, `type`, `screen`, `verify`, …
 - Chỉ xử lý host `api-dra.theme.dbankcloud.com` (vùng DRA). Vùng khác phải đổi `pattern` và hostname MITM.
-- **Kiểm tra nhanh module đã đúng bản chưa**: mỗi request liên quan có một dòng `[hwf v8] request …` /
-  `[hwf v8] response …` trong ghi chú của Surge (HTTP capture → chọn request → Notes), kèm cấu hình đang hiệu lực
-  (`auto=… precheck=…`). Không thấy dòng này ở `downloadinfo/query` hay `getDetailResourceInfo.do` nghĩa là module trên
-  máy vẫn là bản cũ.
+- **Kiểm tra nhanh module đã đúng bản chưa**: mỗi request liên quan có một dòng `[hwf v9] request …` /
+  `[hwf v9] response …` trong ghi chú của Surge (HTTP capture → chọn request → Notes), kèm cấu hình đang hiệu lực
+  (`auto=… precheck=… sign=… tamper=…`). Không thấy dòng này ở `downloadinfo/query` hay `getDetailResourceInfo.do` nghĩa là
+  module trên máy vẫn là bản cũ.
 
 ## Cấu trúc
 
 ```
-huawei-watchface.sgmodule      module (Parameter Tables + [Script] + [MITM])
-huawei-watchface-mars.sgmodule  module cài sẵn lấy key cho Mars Trajectory
-profile/huawei-watchface.conf  profile mẫu độc lập
-scripts/hwf-reroute.js         http-request: bước 3, 5
-scripts/hwf-store.js           http-response: bước 1, 2, 4 + getBuySourceByIds
+huawei-watchface.sgmodule        module (Parameter Tables + [Script] + [MITM])
+huawei-watchface-mars.sgmodule    module cài sẵn lấy key cho Mars Trajectory
+huawei-watchface-exp-a.sgmodule   module thí nghiệm A  (trial_sign=normal)
+huawei-watchface-exp-b.sgmodule   module thí nghiệm B  (sign_tamper=1)
+huawei-watchface-exp-b0.sgmodule  module thí nghiệm B0 (sign_tamper=0)
+profile/huawei-watchface.conf    profile mẫu độc lập
+scripts/hwf-reroute.js           http-request: bước 3, 5
+scripts/hwf-store.js             http-response: bước 1, 2, 4, 6 + getBuySourceByIds
 test/test_scripts.js           kiểm logic script bằng Node (mô phỏng API của Surge)
 test/test_module.py            kiểm tĩnh module/profile (pattern, argument, MITM)
 ```
