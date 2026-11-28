@@ -1,25 +1,37 @@
 // Surge http-response script — Huawei Health watchface bridge (response side)
 //
-//   getBuySourceByIds        : isOrdered 0 -> 1 for the configured faces (HERE 1 = purchased)
-//   downloadinfo/query       : pre-check failure (empty licenseReq) -> "purchased" body
-//   experience/apply         : add the fields of a downloadinfo/query response
-//   getresourcesign          : content.status "2" -> "0" (only with signfix=true)
+//   downloadinfo/query (H5 pre-check) : for a face the server does NOT own-answer, reply "purchased" with a
+//                                      non-empty downUrl so the H5 hands the install to the native app, and
+//                                      remember the product for the native download that follows
+//   experience/apply                 : add the fields of a downloadinfo/query response
+//   getDetailResourceInfo.do         : learn hitopId -> productId|version (nothing is modified)
+//   getBuySourceByIds                : isOrdered 0 -> 1 for the configured faces (HERE 1 = purchased)
 //
-// isOrdered has TWO opposite encodings (Huawei Health 17.0.10.300 + captures):
+// How the H5 store decides (watchFace bundle X59PCZNHRmi_WjPs8Iot1w, WatchDial.vue):
+//   querySingleDialHasBuy():  Query response isOrdered === "0"  -> addBuyHistory  (button becomes "install")
+//   downLoadInstallDial():    y = getPayDialDownloadInfo(); if (y.fileUrl) -> native install; else -> order/add
+//   getPayDialDownloadInfo(): fileUrl = downUrl || ""             -> the pre-check needs a non-empty downUrl
+// The pre-check carries an empty licenseReq, so no real URL exists at that point; on DRM builds the value is
+// never used (the native app asks downloadinfo/query again with a real licenseReq).
+//
+// isOrdered has TWO opposite encodings (Huawei Health 17.0.10.300 + H5 constants):
 //   getBuySourceByIds (entitlement lookup): 1 = purchased
-//   downloadinfo/query response, compared with enum m0: "0" = ORDERED, "1" = NOT_ORDERED
-// The response of a bridged download must therefore say "0"; saying "1" makes the
-// app treat the face as not purchased (and send it down the VIP-free branch).
+//   downloadinfo/query response: "0" = purchased (H5: isOrdered === "0"; Android: enum m0 ORDERED("0"))
+//
+// Shared state in $persistentStore (plain names, no path separators):
+//   hwf-face-<hitopId>    productId|version           learned here from getDetailResourceInfo.do
+//   hwf-bridge-<hitopId>  productId|version|timestamp set here when a pre-check is faked; consumed by hwf-reroute.js
+//   hwf-rerouted-<id>     timestamp                   set by hwf-reroute.js; consumed here for the same $request.id
 //
 // Config comes from $argument, produced by the module's parameter table:
-//   faces=<hitopId>-<productId>-<version>|<hitopId>-<productId>-<version>;precheck=true;signfix=false;allpaid=false
-// (`:` is accepted as the field separator too.)
+//   faces=<hitopId>-<productId>-<version>|...;precheck=true;signfix=true;allpaid=true
 
 const HWF_DEFAULT_FACES = '2183629533-3e660348253a4a56af00-2.1.1'; // JND491
-const HWF_MARK_PREFIX = 'hwf-rerouted-';
 const HWF_MARK_TTL_MS = 10 * 60 * 1000;
+const HWF_BRIDGE_TTL_MS = 30 * 60 * 1000;
 const HWF_ENTITLED_VALUE = 1;   // getBuySourceByIds
-const HWF_QUERY_ORDERED = '0';  // downloadinfo/query response (m0.ORDERED)
+const HWF_QUERY_ORDERED = '0';  // downloadinfo/query response
+const HWF_PLACEHOLDER_URL = 'https://hwf-bridge.invalid/download'; // non-empty, never fetched on DRM builds
 
 function hwfBool(value, fallback) {
   const v = String(value).toLowerCase();
@@ -29,7 +41,7 @@ function hwfBool(value, fallback) {
 }
 
 function hwfParseConfig(raw) {
-  const cfg = { faces: {}, allPaid: false, precheck: true, signFix: false };
+  const cfg = { faces: {}, allPaid: true, precheck: true, signFix: true };
   const text = typeof raw === 'string' ? raw.trim() : '';
   const faceTokens = [];
   const tokens = text.split(';');
@@ -42,11 +54,11 @@ function hwfParseConfig(raw) {
     const value = token.slice(eq + 1).trim();
     if (key === 'faces') faceTokens.push(value);
     else if (key === 'precheck') cfg.precheck = hwfBool(value, true);
-    else if (key === 'signfix') cfg.signFix = hwfBool(value, false);
-    else if (key === 'allpaid') cfg.allPaid = hwfBool(value, false);
+    else if (key === 'signfix') cfg.signFix = hwfBool(value, true);
+    else if (key === 'allpaid') cfg.allPaid = hwfBool(value, true);
   }
   // No faces= token at all (or no argument) -> the built-in default list.
-  // An explicit empty faces= disables the bridge.
+  // An explicit empty faces= means "no explicitly listed face" (allpaid still applies).
   const items = (faceTokens.length ? faceTokens.join('|') : HWF_DEFAULT_FACES).split('|');
   for (let i = 0; i < items.length; i++) {
     const fields = items[i].split(/[:\-]/);
@@ -58,21 +70,32 @@ function hwfParseConfig(raw) {
   return cfg;
 }
 
-function hwfMarkKey(id) {
-  const safe = String(id === undefined || id === null ? 'na' : id).replace(/[^A-Za-z0-9_-]/g, '_');
-  return HWF_MARK_PREFIX + safe;
+function hwfStoreRead(key) {
+  try { return $persistentStore.read(key); } catch (e) { return null; }
+}
+
+function hwfStoreWrite(value, key) {
+  try { return $persistentStore.write(value, key); } catch (e) { return false; }
+}
+
+function hwfSafeKey(prefix, id) {
+  return prefix + String(id === undefined || id === null ? 'na' : id).replace(/[^A-Za-z0-9_-]/g, '_');
 }
 
 // Consume the flag written by the request script for this request id.
 function hwfTakeMark(id) {
-  const key = hwfMarkKey(id);
-  let value = null;
-  try { value = $persistentStore.read(key); } catch (e) { return false; }
-  if (value === null || value === undefined || value === '') return false;
-  try { $persistentStore.write(null, key); } catch (e) { /* best effort */ }
-  const stamp = parseInt(value, 10);
+  const key = hwfSafeKey('hwf-rerouted-', id);
+  const raw = hwfStoreRead(key);
+  if (raw === null || raw === undefined || raw === '') return false;
+  hwfStoreWrite(null, key);
+  const stamp = parseInt(raw, 10);
   if (isFinite(stamp) && Date.now() - stamp > HWF_MARK_TTL_MS) return false;
   return true;
+}
+
+// Exact end-of-path match: "downloadinfo/query" must not also catch "downloadinfo/queryfree".
+function hwfEndsWith(path, tail) {
+  return path.length >= tail.length && path.slice(-tail.length) === tail;
 }
 
 function hwfParseForm(text) {
@@ -94,9 +117,10 @@ function hwfPick(pairs, key) {
   return undefined;
 }
 
-// Exact end-of-path match: "downloadinfo/query" must not also catch "downloadinfo/queryfree".
-function hwfEndsWith(path, tail) {
-  return path.length >= tail.length && path.slice(-tail.length) === tail;
+// The H5 sends the literal string "undefined" when it has no productId yet.
+function hwfUsable(value) {
+  const v = String(value === undefined || value === null ? '' : value).trim();
+  return v !== '' && v.toLowerCase() !== 'undefined' && v.toLowerCase() !== 'null' ? v : '';
 }
 
 (function main() {
@@ -105,27 +129,51 @@ function hwfEndsWith(path, tail) {
   if (!resp || typeof resp.body !== 'string' || !resp.body) return $done({});
   const path = (req.url || '').split('?')[0];
   const cfg = hwfParseConfig(typeof $argument !== 'undefined' ? $argument : undefined);
-  const bridged = hwfTakeMark(req.id);
 
   const isApply = hwfEndsWith(path, '/tis/service/v2/experience/apply');
   const isQuery = hwfEndsWith(path, '/tis/service/v2/downloadinfo/query');
   const isBuy = hwfEndsWith(path, '/tis/service/v2/getBuySourceByIds');
-  const isSign = hwfEndsWith(path, '/v2/service/resource/getresourcesign');
+  const isDetail = hwfEndsWith(path, '/v2/getDetailResourceInfo.do');
 
   let body = resp.body;
   let changed = false;
 
+  if (isDetail) {
+    learnFaces();
+    return $done({});
+  }
+
+  const bridged = hwfTakeMark(req.id);
   // A bridged download arrives on the apply path; the flag covers the case where
   // only the original query URL is visible here.
   if (isApply || (bridged && isQuery)) changed = normalizeApply();
-  else if (isQuery && cfg.precheck) changed = fixPrecheck();
+  else if (isQuery && cfg.precheck) changed = fixPrecheck(cfg);
   else if (isBuy) changed = spoofEntitlement(cfg);
-  else if (isSign && cfg.signFix) changed = fixResourceSign(cfg);
 
   if (changed) return $done({ body: body });
   return $done({});
 
   // ---------------------------------------------------------------------------
+
+  // hitopId -> productId|version, so a bridged apply request can carry the right product.
+  function learnFaces() {
+    let j;
+    try { j = JSON.parse(body); } catch (e) { return; }
+    if (!j || !Array.isArray(j.list)) return;
+    for (let i = 0; i < j.list.length; i++) {
+      const item = j.list[i];
+      if (!item || item.hitopId === undefined) continue;
+      const hitopId = String(item.hitopId);
+      const productId = hwfUsable(item.productId);
+      if (!hitopId || !productId) continue;
+      const key = hwfSafeKey('hwf-face-', hitopId);
+      const value = productId + '|' + hwfUsable(item.version);
+      if (String(hwfStoreRead(key) || '') !== value) {
+        hwfStoreWrite(value, key);
+        console.log('[hwf] learned face ' + hitopId + ' -> ' + value);
+      }
+    }
+  }
 
   function normalizeApply() {
     let j;
@@ -139,25 +187,38 @@ function hwfEndsWith(path, tail) {
     if (j.subscriptionStatus === undefined) j.subscriptionStatus = 0;
     if (j.memberStatus === undefined) j.memberStatus = '0';
     body = JSON.stringify(j);
-    console.log('[hwf] apply response -> downloadinfo/query shape (isOrdered=' + HWF_QUERY_ORDERED + ', bridged=' + bridged + ')');
+    console.log('[hwf] apply response -> downloadinfo/query shape (bridged=' + bridged + ')');
     return true;
   }
 
-  function fixPrecheck() {
+  function fixPrecheck(config) {
+    const form = hwfParseForm(req.body || '');
+    if (hwfPick(form, 'licenseReq')) return false; // a real native request: never fake it
     let j;
     try { j = JSON.parse(body); } catch (e) { return false; }
-    if (parseInt(j.resultcode, 10) === 0) return false;
-    const licenseReq = hwfPick(hwfParseForm(req.body || ''), 'licenseReq') || '';
-    if (licenseReq) return false; // a real native request: never fake it
-    if (j.isOrdered !== undefined) j.isOrdered = HWF_QUERY_ORDERED;
+    if (parseInt(j.resultcode, 10) === 0) return false; // the server already answered OK (e.g. a purchased face)
+    const hitopId = hwfPick(form, 'hitopid');
+    if (!hitopId) return false;
+    const listed = config.faces[hitopId];
+    if (!listed && !config.allPaid) return false;
+
+    // Remember the product so the native download that follows can be bridged to experience/apply.
+    const learned = String(hwfStoreRead(hwfSafeKey('hwf-face-', hitopId)) || '').split('|');
+    const productId = hwfUsable(hwfPick(form, 'productId')) || hwfUsable(listed && listed.productId) || hwfUsable(learned[0]);
+    const version = hwfUsable(learned[1]) || hwfUsable(listed && listed.version);
+    if (productId) {
+      hwfStoreWrite(productId + '|' + version + '|' + String(Date.now()), hwfSafeKey('hwf-bridge-', hitopId));
+    }
+
     j.resultcode = 0;
     j.resultinfo = 'success';
-    if (j.downUrl === undefined) j.downUrl = '';
-    if (j.licenseResp === undefined) j.licenseResp = '';
-    if (j.hashCode === undefined) j.hashCode = '';
-    if (!j.cipherVersion) j.cipherVersion = '2';
+    j.isOrdered = HWF_QUERY_ORDERED;
+    j.downUrl = HWF_PLACEHOLDER_URL;
+    j.licenseResp = '';
+    j.hashCode = '';
+    j.cipherVersion = '2';
     body = JSON.stringify(j);
-    console.log('[hwf] pre-check (empty licenseReq) -> purchased');
+    console.log('[hwf] pre-check ' + hitopId + ' -> purchased' + (productId ? ' (bridge armed for ' + productId + ')' : ' (no productId: bridge not armed)'));
     return true;
   }
 
@@ -193,19 +254,6 @@ function hwfEndsWith(path, tail) {
     if (n === 0) return false;
     body = JSON.stringify(j);
     console.log('[hwf] getBuySourceByIds: ' + n + ' row(s) isOrdered -> ' + HWF_ENTITLED_VALUE);
-    return true;
-  }
-
-  function fixResourceSign(config) {
-    let j;
-    try { j = JSON.parse(body); } catch (e) { return false; }
-    const content = j && j.result && j.result.content;
-    if (!content || content.hitopId === undefined) return false;
-    const hid = String(content.hitopId);
-    if (!config.faces[hid] || String(content.status) === '0') return false;
-    content.status = '0';
-    body = JSON.stringify(j);
-    console.log('[hwf] getresourcesign ' + hid + ': status -> 0');
     return true;
   }
 })();

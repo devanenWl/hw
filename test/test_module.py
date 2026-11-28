@@ -15,13 +15,15 @@ SHOULD_MATCH_REQUEST = [
     API + "/tis/service/v2/downloadinfo/query?ts=1",
     API + "/v2/service/resource/getresourcesign",
 ]
-SHOULD_MATCH_RESPONSE = SHOULD_MATCH_REQUEST + [
+SHOULD_MATCH_RESPONSE = [
+    API + "/tis/service/v2/downloadinfo/query",
+    API + "/tis/service/v2/downloadinfo/query?ts=1",
     API + "/tis/service/v2/experience/apply",
     API + "/tis/service/v2/getBuySourceByIds",
+    API + "/v2/getDetailResourceInfo.do",
 ]
 SHOULD_NOT_MATCH = [
     API + "/tis/service/v2/downloadinfo/queryfree",
-    API + "/v2/getDetailResourceInfo.do",
     "http://api-dra.theme.dbankcloud.com.evil.example" + API + "/tis/service/v2/experience/apply",
     "https://contentcenter-vali-dra.dbankcdn.com/pvt_16/x/encrypted_2_ABC.hwt?HW-CC-KV=V1",
     "https://metrics-dra.dt.dbankcloud.com/webv2",
@@ -95,12 +97,13 @@ def validate(name, text, is_module):
         if is_module:
             check(f"{script}: argument dùng placeholder", all("{{{%s}}}" % k in arg for k in ("faces", "precheck_fix", "sign_fix", "all_paid")), arg)
         else:
-            check(f"{script}: argument là giá trị literal", "{{{" not in arg and "faces=2183629533-3e660348253a4a56af00-2.1.1" in arg, arg)
+            check(f"{script}: argument là giá trị literal", "{{{" not in arg and "faces=2183629533-3e660348253a4a56af00-2.1.1" in arg and "allpaid=true" in arg and "signfix=true" in arg, arg)
         rx = re.compile(p.get("pattern", ""))
         for u in urls:
             check(f"{script}: khớp {u.rsplit('/', 1)[-1]}", rx.search(u) is not None)
-        for u in SHOULD_NOT_MATCH:
-            check(f"{script}: KHÔNG khớp {u.split('/')[2]}", rx.search(u) is None, u)
+        not_match = SHOULD_NOT_MATCH + ([] if kind == "http-request" else [API + "/v2/service/resource/getresourcesign"])
+        for u in not_match:
+            check(f"{script}: KHÔNG khớp {u.rsplit('/', 1)[-1]}", rx.search(u) is None, u)
     mitm = re.search(r"^\[MITM\]\s*$\n(?:^\s*#.*\n)*^hostname\s*=\s*(.+)$", text, re.M)
     check("[MITM] hostname khai báo host API", mitm is not None and "api-dra.theme.dbankcloud.com" in mitm.group(1))
     if is_module:
@@ -109,8 +112,9 @@ def validate(name, text, is_module):
             check(f"metadata #!{key}", re.search(rf"^#!{key}=.+$", text, re.M) is not None)
         args = re.search(r"^#!arguments=(.+)$", text, re.M).group(1)
         names = [a.partition(":")[0] for a in args.split(",")]
-        check("#!arguments khai báo đủ tham số", names == ["faces", "precheck_fix", "sign_fix", "all_paid"], names)
+        check("#!arguments khai báo đủ tham số", sorted(names) == ["all_paid", "faces", "precheck_fix", "sign_fix"], names)
         check("mặc định faces của JND491", args.startswith("faces:2183629533-3e660348253a4a56af00-2.1.1,"), args)
+        check("mặc định all_paid/precheck_fix/sign_fix = true", all(f"{k}:true" in args for k in ("all_paid", "precheck_fix", "sign_fix")), args)
     else:
         check("profile có FINAL", re.search(r"^FINAL,DIRECT$", text, re.M) is not None)
 
