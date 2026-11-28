@@ -17,7 +17,7 @@ const SIGN = API + '/v2/service/resource/getresourcesign';
 const DETAIL = API + '/v2/getDetailResourceInfo.do';
 const LIC = 'eyJhbGciOiJub25lIn0.eyJrZXlJZCI6IjIxODM2Mjk1MzMxIn0.kK_x-Ye8abc';
 const JND491 = '2183629533';
-const ASTRO = '2181399699';            // "Astronaut LCD": mặt đã thử trong HAR 2026-11-28-173012
+const ASTRO = '2181399699';            // "Astronaut LCD": mặt đã thử trong các HAR 2026-11-28-17xxxx/18xxxx
 const ASTRO_PID = 'cnaf443e3be6cee4cf89a2b';
 
 let failures = 0;
@@ -55,9 +55,16 @@ function reroute(req, options) {
   options = options || {};
   return run(rerouteSrc, { $request: req, $argument: options.argument, $persistentStore: options.store || makeStore() });
 }
+// Surge only exposes url/method/headers/id of the request to an http-response script (no body).
 function store(req, resp, options) {
   options = options || {};
-  return run(storeSrc, { $request: req, $response: resp, $argument: options.argument, $persistentStore: options.store || makeStore() });
+  const visible = { url: req.url, method: req.method, headers: req.headers, id: req.id };
+  return run(storeSrc, { $request: visible, $response: resp, $argument: options.argument, $persistentStore: options.store || makeStore() });
+}
+// Trình tự thật của một pre-check: script request (có body) rồi script response (không có body), cùng $request.id.
+function precheck(st, id, body, respBody, argument) {
+  reroute({ url: QUERY, method: 'POST', id: id, headers: {}, body: body }, { store: st, argument: argument });
+  return store({ url: QUERY, method: 'POST', id: id }, { status: 200, body: respBody }, { store: st, argument: argument });
 }
 function formToObj(body) {
   const out = {};
@@ -71,64 +78,76 @@ function formToObj(body) {
 const MIN = 60 * 1000;
 const denied = JSON.stringify({ subscriptionStatus: 0, resultinfo: 'failed, order auth failed!', memberStatus: '0', resultcode: -3, isOrdered: 1 });
 const applyOk = JSON.stringify({ resultcode: '0', resultinfo: 'Success', licenseResp: 'LR', downUrl: 'https://cdn/x.hwt?sig=1', cipherVersion: '2', hashCode: '' });
+const detailBody = JSON.stringify({ resultCode: '0', list: [{ hitopId: ASTRO, id: 'hcn1673341376496036992', productId: ASTRO_PID, version: '2.1.3', isCharge: '1', price: '19000.00' }] });
 const pageLoadPrecheck = 'licenseReq=&hitopid=' + ASTRO + '&type=1&isSupportedFreeDiscount=1&productId=undefined&userId=U1&screen=466*466&isZip=undefined&isVipVersion=1&versionCode=201035311&contentPrivType=1,2,4';
 const tapPrecheck = 'licenseReq=&hitopid=' + ASTRO + '&type=1&isSupportedFreeDiscount=1&productId=' + ASTRO_PID + '&userId=U1&screen=466*466&isZip=true&isVipVersion=1&versionCode=201035311&contentPrivType=1,2,4';
 const nativeBody = 'productId=' + ASTRO_PID + '&hitopid=' + ASTRO + '&licenseReq=' + LIC + '&userId=U1&type=1&screen=466*466&isVipVersion=1&versionCode=1700010308';
 
 console.log('== store: pre-check (downloadinfo/query, licenseReq rỗng) ==');
 {
+  check('script response không được đọc body của request', !/req\.body|\$request\.body/.test(storeSrc));
+  const r0 = store({ url: QUERY, id: 'x0', body: pageLoadPrecheck }, { status: 200, body: denied });
+  check('không có dữ liệu từ script request -> không bịa gì', r0.done.body === undefined);
+}
+{
   const st = makeStore();
-  const r = store({ url: QUERY, id: 'p0', body: pageLoadPrecheck }, { status: 200, body: denied }, { store: st });
+  const r = precheck(st, 'p0', pageLoadPrecheck, denied);
   const j = JSON.parse(r.done.body);
   check('server -3 -> resultcode 0', j.resultcode === 0, j);
   check('isOrdered = "0" (chuỗi: H5 so isOrdered === "0")', j.isOrdered === '0' && typeof j.isOrdered === 'string', j.isOrdered);
   check('downUrl KHÔNG rỗng (H5 cần fileUrl để chuyển cho native)', typeof j.downUrl === 'string' && j.downUrl.length > 0, j.downUrl);
   check('các trường query đầy đủ', j.licenseResp === '' && j.hashCode === '' && j.cipherVersion === '2');
   check('productId chưa biết -> chưa arm bridge', st.has('hwf-bridge-' + ASTRO) === false);
+  check('dữ liệu pre-check được dùng rồi xoá', st.has('hwf-pre-p0') === false);
 }
 {
   const st = makeStore({ ['hwf-face-' + ASTRO]: ASTRO_PID + '|2.1.3' });
-  store({ url: QUERY, id: 'p1', body: pageLoadPrecheck }, { status: 200, body: denied }, { store: st });
+  precheck(st, 'p1', pageLoadPrecheck, denied);
   const mark = String(st.get('hwf-bridge-' + ASTRO)).split('|');
   check('đã học mặt -> arm bridge với productId|version từ cache', mark[0] === ASTRO_PID && mark[1] === '2.1.3', mark);
 }
 {
   const st = makeStore();
-  store({ url: QUERY, id: 'p2', body: tapPrecheck }, { status: 200, body: denied }, { store: st });
+  precheck(st, 'p2', tapPrecheck, denied);
   const mark = String(st.get('hwf-bridge-' + ASTRO)).split('|');
   check('pre-check lúc bấm (productId thật) -> arm bridge', mark[0] === ASTRO_PID, mark);
 }
 {
   const st = makeStore();
-  const r = store({ url: QUERY, id: 'p3', body: tapPrecheck }, { status: 200, body: denied }, { store: st, argument: 'auto=false' });
+  const r = precheck(st, 'p3', tapPrecheck, denied, 'auto=false');
   check('auto=tắt, mặt ngoài faces -> không bịa', r.done.body === undefined);
   const jnd = 'licenseReq=&hitopid=' + JND491 + '&productId=undefined';
-  const r2 = store({ url: QUERY, id: 'p4', body: jnd }, { status: 200, body: denied }, { store: st, argument: 'auto=false' });
+  const r2 = precheck(st, 'p4', jnd, denied, 'auto=false');
   check('auto=tắt nhưng mặt trong faces -> vẫn bịa', r2.done.body !== undefined && JSON.parse(r2.done.body).isOrdered === '0');
   const mark = String(st.get('hwf-bridge-' + JND491)).split('|');
   check('mặt trong faces: bridge arm bằng productId của faces', mark[0] === '3e660348253a4a56af00' && mark[1] === '2.1.1', mark);
 }
 {
-  const r = store({ url: QUERY, id: 'p5', body: 'licenseReq=' }, { status: 200, body: applyOk });
+  const r = precheck(makeStore(), 'p5', pageLoadPrecheck, applyOk);
   check('server đã trả OK (mặt đã mua thật) -> không đụng', r.done.body === undefined);
-  const r2 = store({ url: QUERY, id: 'p6', body: 'hitopid=' + ASTRO + '&licenseReq=' + LIC }, { status: 200, body: denied });
-  check('request native (có licenseReq) -> không bịa', r2.done.body === undefined);
-  const r3 = store({ url: QUERY, id: 'p7', body: pageLoadPrecheck }, { status: 200, body: denied }, { argument: 'precheck=false' });
+  const r3 = precheck(makeStore(), 'p7', pageLoadPrecheck, denied, 'precheck=false');
   check('precheck_fix=tắt -> không đổi', r3.done.body === undefined);
-  const r4 = store({ url: QUERY, id: 'p8', body: pageLoadPrecheck }, { status: 200, body: denied }, { argument: 'faces={{{faces}}};auto={{{auto}}}' });
+  const r4 = precheck(makeStore(), 'p8', pageLoadPrecheck, denied, 'faces={{{faces}}};auto={{{auto}}}');
   const j4 = JSON.parse(r4.done.body || '{}');
   check('placeholder chưa thay thế -> auto về mặc định true, vẫn bịa', j4.isOrdered === '0', j4);
+  const st = makeStore({ 'hwf-pre-p9': ASTRO + '|' + ASTRO_PID + '|true|' + (Date.now() - 3 * MIN) });
+  const r5 = store({ url: QUERY, id: 'p9' }, { status: 200, body: denied }, { store: st });
+  check('dữ liệu pre-check quá hạn -> không bịa', r5.done.body === undefined);
+  const st2 = makeStore();
+  reroute({ url: QUERY, method: 'POST', id: 'n0', headers: {}, body: nativeBody }, { store: st2 });
+  check('request native (có licenseReq) không ghi dữ liệu pre-check', st2.has('hwf-pre-n0') === false);
+  const r6 = store({ url: QUERY, id: 'n0' }, { status: 200, body: denied }, { store: st2 });
+  check('response của request native -> không bịa', r6.done.body === undefined);
 }
 
 console.log('== store: học mặt từ getDetailResourceInfo.do ==');
 {
   const st = makeStore();
-  const detail = JSON.stringify({ resultCode: '0', list: [{ hitopId: ASTRO, id: 'hcn1673341376496036992', productId: ASTRO_PID, version: '2.1.3', isCharge: '1', price: '19000.00' }] });
-  const r = store({ url: DETAIL, id: 'd1', body: '{}' }, { status: 200, body: detail }, { store: st });
+  const r = store({ url: DETAIL, id: 'd1' }, { status: 200, body: detailBody }, { store: st });
   check('body detail không bị sửa', r.done.body === undefined);
   check('hwf-face-<hitopId> = productId|version', st.get('hwf-face-' + ASTRO) === ASTRO_PID + '|2.1.3', st.get('hwf-face-' + ASTRO));
   const st2 = makeStore({ ['hwf-face-' + ASTRO]: ASTRO_PID + '|2.1.3' });
-  const r2 = store({ url: DETAIL, id: 'd2', body: '{}' }, { status: 200, body: detail }, { store: st2 });
+  const r2 = store({ url: DETAIL, id: 'd2' }, { status: 200, body: detailBody }, { store: st2 });
   check('không ghi lại khi không đổi', r2.logs.join('\n').indexOf('learned') === -1, r2.logs);
 }
 
@@ -174,9 +193,8 @@ console.log('== reroute: native downloadinfo/query (có licenseReq) ==');
   const st = makeStore({ ['hwf-bridge-' + ASTRO]: '|2.1.3|' + Date.now() });
   const r = reroute({ url: QUERY, method: 'POST', id: 'n7', headers: {}, body: 'hitopid=' + ASTRO + '&licenseReq=' + LIC + '&productId=undefined' }, { store: st });
   check('không có productId ở đâu -> không reroute', r.done.url === undefined, r.done);
-  const st2 = makeStore({ ['hwf-face-' + ASTRO]: ASTRO_PID + '|2.1.3' });
-  const r2 = reroute({ url: QUERY, method: 'POST', id: 'n8', headers: {}, body: 'hitopid=' + ASTRO + '&licenseReq=' + LIC }, { store: st2, argument: 'auto=false;faces=' });
-  check('ver fallback "1.6" khi không biết version', formToObj(reroute({ url: QUERY, method: 'POST', id: 'n9', headers: {}, body: 'hitopid=' + JND491 + '&licenseReq=' + LIC }, { argument: 'faces=' + JND491 + '-' + ASTRO_PID }).done.body).ver === '1.6');
+  const r2 = reroute({ url: QUERY, method: 'POST', id: 'n9', headers: {}, body: 'hitopid=' + JND491 + '&licenseReq=' + LIC }, { argument: 'faces=' + JND491 + '-' + ASTRO_PID });
+  check('ver fallback "1.6" khi không biết version', formToObj(r2.done.body).ver === '1.6');
 }
 {
   const st = makeStore({ ['hwf-bridge-' + ASTRO]: ASTRO_PID + '|2.1.3|' + Date.now() });
@@ -189,13 +207,13 @@ console.log('== reroute: native downloadinfo/query (có licenseReq) ==');
 }
 {
   const st = makeStore();
-  const r = reroute({ url: QUERY, method: 'POST', id: 'h1', headers: {}, body: 'hitopid=' + ASTRO + '&licenseReq=' }, { store: st });
-  check('licenseReq rỗng (pre-check H5) -> request script không làm gì', r.done.url === undefined && st.has('hwf-rerouted-h1') === false);
+  const r = reroute({ url: QUERY, method: 'OPTIONS', id: 'o0', headers: {}, body: '' }, { store: st });
+  check('OPTIONS preflight: không làm gì, không ghi dữ liệu', r.done.url === undefined && st.has('hwf-pre-o0') === false);
   const r2 = reroute({ url: API + '/tis/service/v2/downloadinfo/queryfree?' + 'hitopid=' + JND491 + '&licenseReq=' + LIC, method: 'GET', headers: {}, body: '' });
   check('queryfree -> không đụng', r2.done.url === undefined);
 }
 
-console.log('== reroute: getresourcesign (sign_fix) ==');
+console.log('== reroute: getresourcesign (trial_sign) ==');
 {
   const signReq = function (hitopId, operateType) {
     return { url: SIGN, method: 'POST', headers: { 'content-length': '10' }, body: JSON.stringify({ operateType: operateType, hitopId: hitopId, mode: '0', watchDeviceInfo: { screen: '466*466' } }) };
@@ -215,25 +233,25 @@ console.log('== reroute: getresourcesign (sign_fix) ==');
   const r5 = reroute(signReq(ASTRO, '0'), { store: st2 });
   check('cờ quá hạn -> không đổi và được dọn', r5.done.body === undefined && st2.has('hwf-sign-' + ASTRO) === false);
   const r6 = reroute(signReq(ASTRO, '0'), { store: makeStore({ ['hwf-sign-' + ASTRO]: String(Date.now()) }), argument: 'sign=false' });
-  check('sign=tắt -> không đổi', r6.done.body === undefined);
+  check('trial_sign=tắt -> không đổi', r6.done.body === undefined);
 }
 
 console.log('== store: response apply / sign / getBuySourceByIds ==');
 {
   const st = makeStore({ 'hwf-rerouted-req-1': String(Date.now()), ['hwf-sign-' + ASTRO]: String(Date.now()) });
-  const r = store({ url: APPLY, id: 'req-1', body: nativeBody }, { status: 200, body: applyOk }, { store: st });
+  const r = store({ url: APPLY, id: 'req-1' }, { status: 200, body: applyOk }, { store: st });
   const j = JSON.parse(r.done.body);
   check('apply (đã đánh dấu) -> isOrdered="0"', j.isOrdered === '0', j.isOrdered);
   check('apply -> giữ licenseResp/downUrl', j.licenseResp === 'LR' && j.downUrl === 'https://cdn/x.hwt?sig=1');
   check('cờ rerouted được dùng rồi xoá', st.has('hwf-rerouted-req-1') === false);
-  const r2 = store({ url: QUERY, id: 'req-3', body: nativeBody }, { status: 200, body: applyOk }, { store: makeStore({ 'hwf-rerouted-req-3': String(Date.now()) }) });
+  const r2 = store({ url: QUERY, id: 'req-3' }, { status: 200, body: applyOk }, { store: makeStore({ 'hwf-rerouted-req-3': String(Date.now()) }) });
   check('thấy URL gốc + cờ -> vẫn chuẩn hoá', JSON.parse(r2.done.body).licenseResp === 'LR');
   const bad = JSON.stringify({ resultcode: -1, resultinfo: 'failed, parameter error' });
-  const r3 = store({ url: APPLY, id: 'req-4', body: '' }, { status: 200, body: bad });
+  const r3 = store({ url: APPLY, id: 'req-4' }, { status: 200, body: bad });
   check('apply lỗi -> trả nguyên', r3.done.body === undefined);
 
   const signResp = JSON.stringify({ resultcode: '0', result: { content: { hitopId: ASTRO, status: '2', recycle: '0' }, contentSign: 'SIG' } });
-  const r4 = store({ url: SIGN, id: 's1', body: '{}' }, { status: 200, body: signResp }, { store: st });
+  const r4 = store({ url: SIGN, id: 's1' }, { status: 200, body: signResp }, { store: st });
   check('getresourcesign response KHÔNG bị sửa (band tự verify chữ ký)', r4.done.body === undefined, r4.done);
 }
 {
@@ -243,19 +261,19 @@ console.log('== store: response apply / sign / getBuySourceByIds ==');
     { id: '2177195735', isCharge: '0', contentprivtype: '1', isOrdered: 0 },
     { id: JND491, isCharge: '1', contentprivtype: '2', isOrdered: 0 },
   ] });
-  const j = JSON.parse(store({ url: BUY, body: '[]' }, { status: 200, body: rows }).done.body);
+  const j = JSON.parse(store({ url: BUY, id: 'b' }, { status: 200, body: rows }).done.body);
   check('auto mặc định: mặt trả phí chưa mua -> 1, free giữ 0', j.body[0].isOrdered === 1 && j.body[1].isOrdered === 1 && j.body[2].isOrdered === 0 && j.body[3].isOrdered === 1, j.body);
-  const j2 = JSON.parse(store({ url: BUY, body: '[]' }, { status: 200, body: rows }, { argument: 'auto=false' }).done.body);
+  const j2 = JSON.parse(store({ url: BUY, id: 'b' }, { status: 200, body: rows }, { argument: 'auto=false' }).done.body);
   check('auto=tắt: chỉ mặt trong faces', j2.body[0].isOrdered === 0 && j2.body[1].isOrdered === 1 && j2.body[3].isOrdered === 1, j2.body);
 }
 {
   const stale = makeStore({ 'hwf-rerouted-old': String(Date.now() - 11 * MIN) });
-  const r = store({ url: APPLY, id: 'old', body: '' }, { status: 200, body: applyOk }, { store: stale });
+  const r = store({ url: APPLY, id: 'old' }, { status: 200, body: applyOk }, { store: stale });
   check('cờ quá hạn -> bridged=false, vẫn dọn', r.logs.join('\n').indexOf('bridged=false') !== -1 && stale.has('hwf-rerouted-old') === false);
   const broken = { read: function () { throw new Error('no store'); }, write: function () { throw new Error('no store'); } };
-  const r2 = store({ url: APPLY, id: 'z', body: '' }, { status: 200, body: applyOk }, { store: broken });
+  const r2 = store({ url: APPLY, id: 'z' }, { status: 200, body: applyOk }, { store: broken });
   check('$persistentStore hỏng -> script vẫn chạy', JSON.parse(r2.done.body).isOrdered === '0');
-  const r3 = store({ url: API + '/v2/getThemeList.do', id: 'q', body: '' }, { status: 200, body: '{"list":[]}' });
+  const r3 = store({ url: API + '/v2/getThemeList.do', id: 'q' }, { status: 200, body: '{"list":[]}' });
   check('endpoint khác -> không đổi', r3.done.body === undefined);
 }
 
@@ -263,21 +281,23 @@ console.log('== module cũ vẫn lưu tham số cũ (allpaid=false; signfix=fals
 {
   const stale = 'faces=2183629533-3e660348253a4a56af00-2.1.1;precheck=true;signfix=false;allpaid=false'; // mặc định của bản module 1
   const st = makeStore();
-  const r = store({ url: QUERY, id: 'o1', body: pageLoadPrecheck }, { status: 200, body: denied }, { store: st, argument: stale });
+  const r = precheck(st, 'o1', pageLoadPrecheck, denied, stale);
   check('khoá cũ allpaid=false bị bỏ qua: pre-check vẫn thành "đã mua"', JSON.parse(r.done.body).downUrl, r.done);
   const st2 = makeStore({ ['hwf-bridge-' + ASTRO]: ASTRO_PID + '|2.1.3|' + Date.now(), ['hwf-sign-' + ASTRO]: String(Date.now()) });
   const n = reroute({ url: QUERY, method: 'POST', id: 'o2', headers: {}, body: 'hitopid=' + ASTRO + '&licenseReq=' + LIC }, { store: st2, argument: stale });
   check('khoá cũ allpaid=false: native query vẫn được bridge', n.done.url === APPLY, n.done);
   const sg = reroute({ url: SIGN, method: 'POST', id: 'o3', headers: {}, body: JSON.stringify({ operateType: '0', hitopId: ASTRO }) }, { store: makeStore({ ['hwf-sign-' + ASTRO]: String(Date.now()) }), argument: stale });
   check('khoá cũ signfix=false bị bỏ qua: vẫn xin chứng thực kiểu dùng thử', JSON.parse(sg.done.body).operateType === '1', sg.done);
-  const off = store({ url: QUERY, id: 'o4', body: pageLoadPrecheck }, { status: 200, body: denied }, { argument: stale + ';auto=false' });
+  const off = precheck(makeStore(), 'o4', pageLoadPrecheck, denied, stale + ';auto=false');
   check('auto=false tường minh (khoá mới) vẫn được tôn trọng', off.done.body === undefined);
 }
+
+console.log('== log banner ==');
 {
-  const r = store({ url: QUERY, id: 'b1', body: pageLoadPrecheck }, { status: 200, body: denied });
-  check('log banner có phiên bản + cấu hình hiệu lực', r.logs.join('\n').indexOf('[hwf v3] response query auto=true precheck=true') !== -1, r.logs);
+  const r = precheck(makeStore(), 'b1', pageLoadPrecheck, denied);
+  check('response: phiên bản + cấu hình hiệu lực', r.logs.join('\n').indexOf('[hwf v4] response query auto=true precheck=true') !== -1, r.logs);
   const n = reroute({ url: QUERY, method: 'POST', id: 'b2', headers: {}, body: 'hitopid=' + JND491 + '&licenseReq=' + LIC });
-  check('request cũng có banner', n.logs.join('\n').indexOf('[hwf v3] request downloadinfo/query auto=true sign=true') !== -1, n.logs);
+  check('request: phiên bản + cấu hình hiệu lực', n.logs.join('\n').indexOf('[hwf v4] request downloadinfo/query auto=true sign=true') !== -1, n.logs);
   const q = reroute({ url: API + '/tis/service/v2/downloadinfo/queryfree?hitopid=' + JND491, method: 'GET', headers: {}, body: '' });
   check('endpoint không khớp: không log, không làm gì', q.logs.length === 0 && q.done.url === undefined);
 }
@@ -285,18 +305,17 @@ console.log('== module cũ vẫn lưu tham số cũ (allpaid=false; signfix=fals
 console.log('== kịch bản end-to-end (cùng một $persistentStore) ==');
 {
   const st = makeStore();
-  const detail = JSON.stringify({ resultCode: '0', list: [{ hitopId: ASTRO, productId: ASTRO_PID, version: '2.1.3', isCharge: '1' }] });
-  store({ url: DETAIL, id: 's0', body: '{}' }, { status: 200, body: detail }, { store: st });
-  const p1 = store({ url: QUERY, id: 's1', body: pageLoadPrecheck }, { status: 200, body: denied }, { store: st });
-  const p2 = store({ url: QUERY, id: 's2', body: tapPrecheck }, { status: 200, body: denied }, { store: st });
+  store({ url: DETAIL, id: 's0' }, { status: 200, body: detailBody }, { store: st });
+  const p1 = precheck(st, 's1', pageLoadPrecheck, denied);
+  const p2 = precheck(st, 's2', tapPrecheck, denied);
   check('1-2. hai pre-check đều thành "đã mua" + downUrl khác rỗng', JSON.parse(p1.done.body).downUrl && JSON.parse(p2.done.body).downUrl);
   const n = reroute({ url: QUERY, method: 'POST', id: 's3', headers: { 'content-length': '1' }, body: nativeBody }, { store: st });
   check('3. native query -> experience/apply', n.done.url === APPLY && formToObj(n.done.body).licenseReq === LIC);
-  const a = store({ url: APPLY, id: 's3', body: n.done.body }, { status: 200, body: applyOk }, { store: st });
+  const a = store({ url: APPLY, id: 's3' }, { status: 200, body: applyOk }, { store: st });
   check('4. response apply được chuẩn hoá', JSON.parse(a.done.body).isOrdered === '0');
   const sg = reroute({ url: SIGN, method: 'POST', id: 's4', headers: {}, body: JSON.stringify({ operateType: '0', hitopId: ASTRO, mode: '0' }) }, { store: st });
   check('5. getresourcesign -> operateType 1', JSON.parse(sg.done.body).operateType === '1');
-  const sr = store({ url: SIGN, id: 's4', body: '{}' }, { status: 200, body: JSON.stringify({ result: { content: { hitopId: ASTRO, status: '2' }, contentSign: 'SIG' } }) }, { store: st });
+  const sr = store({ url: SIGN, id: 's4' }, { status: 200, body: JSON.stringify({ result: { content: { hitopId: ASTRO, status: '2' }, contentSign: 'SIG' } }) }, { store: st });
   check('6. response sign nguyên vẹn', sr.done.body === undefined);
 }
 

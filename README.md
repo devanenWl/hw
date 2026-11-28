@@ -9,7 +9,7 @@ License vẫn do server Huawei cấp; script chỉ đổi request/response ở p
 ## Cài (một chạm)
 
 ```
-surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface.sgmodule%3Fv%3D3
+surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface.sgmodule%3Fv%3D4
 ```
 
 1. **Nếu đã cài bản cũ: xoá module cũ trước** (Modules → vuốt trái để xoá). Giá trị tham số được lưu theo module, và
@@ -18,7 +18,7 @@ surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%
 3. Bật module; trong profile chính phải bật **MITM** và đã cài CA.
 4. Tắt hẳn rồi mở lại Huawei Health (trang store được cache), mở mặt trả phí bất kỳ → nút chuyển thành **Cài đặt**.
 
-`?v=3` ở cuối link (và ở cuối mỗi `script-path` trong module) là số phiên bản. Surge cache script theo URL, nên mỗi lần
+`?v=4` ở cuối link (và ở cuối mỗi `script-path` trong module) là số phiên bản. Surge cache script theo URL, nên mỗi lần
 script đổi, số này tăng để máy bạn chắc chắn tải bản mới.
 
 Muốn tách hẳn khỏi profile đang dùng, có [profile mẫu](profile/huawei-watchface.conf) (mọi lưu lượng đi `DIRECT`):
@@ -77,7 +77,11 @@ Script ghi `1` ở chỗ đầu và `"0"` ở chỗ sau.
 
 ## Hạn chế / chưa kiểm
 
-- **Chưa kiểm trên máy thật** sau bản này. Logic script được kiểm bằng Node (65 case, gồm kịch bản end-to-end).
+- **Chưa kiểm trên máy thật** sau bản này. Logic script được kiểm bằng Node (77 case, gồm kịch bản end-to-end).
+- **Lỗi đã sửa ở bản 4**: từ bản 2, script response lấy `hitopid` từ body của request, nhưng ở `http-response` script
+  Surge không cung cấp `$request.body` (chỉ có `url`, `method`, `headers`, `id`) nên pre-check bị bỏ qua im lặng và nút
+  vẫn là "Dùng thử miễn phí". Bản 4 để script request chuyển `hitopid`/`productId` sang script response qua
+  `$persistentStore` theo `$request.id`.
 - **Hạn mức dùng thử do server quyết.** Mỗi lượt `experience/apply` thành công được server ghi vào lịch sử dùng thử
   (`getTrialList` trả `trialTime`). Khi server từ chối, app báo lỗi và không có license.
 - **Phía band chưa rõ.** Bản bridge làm app cài mặt như mặt đã mua (không có timer 5 phút phía điện thoại), nhưng chứng
@@ -86,8 +90,8 @@ Script ghi `1` ở chỗ đầu và `"0"` ở chỗ sau.
 - **Chưa có mẫu request native iOS** cho `downloadinfo/query` (bản cũ dừng ở H5). Script xử lý cả GET lẫn POST;
   `productId`/`version` lấy từ request, rồi từ thông tin đã ghi nhớ ở bước 1–2.
 - Chỉ xử lý host `api-dra.theme.dbankcloud.com` (vùng DRA). Vùng khác phải đổi `pattern` và hostname MITM.
-- **Kiểm tra nhanh module đã đúng bản chưa**: mỗi request liên quan có đúng một dòng `[hwf v3] request …` /
-  `[hwf v3] response …` trong ghi chú của Surge (HTTP capture → chọn request → Notes), kèm cấu hình đang hiệu lực
+- **Kiểm tra nhanh module đã đúng bản chưa**: mỗi request liên quan có đúng một dòng `[hwf v4] request …` /
+  `[hwf v4] response …` trong ghi chú của Surge (HTTP capture → chọn request → Notes), kèm cấu hình đang hiệu lực
   (`auto=… precheck=…`). Không thấy dòng này ở `downloadinfo/query` hay `getDetailResourceInfo.do` nghĩa là module trên
   máy vẫn là bản cũ.
 

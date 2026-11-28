@@ -1,14 +1,14 @@
 #!name=Huawei WatchFace Bridge
-#!desc=Huawei Health: mặt trả phí chưa mua hiện là "đã mua" trong store và lấy license qua nhánh dùng thử (experience/apply). Cần bật MITM và đã tin CA của Surge. Bản 3.
+#!desc=Huawei Health: mặt trả phí chưa mua hiện là "đã mua" trong store và lấy license qua nhánh dùng thử (experience/apply). Cần bật MITM và đã tin CA của Surge. Bản 4.
 #!arguments=faces:2183629533-3e660348253a4a56af00-2.1.1,auto:true,precheck_fix:true,trial_sign:true
 #!arguments-desc=auto: tự áp dụng cho mọi mặt trả phí mà server trả lời là chưa mua — precheck_fix: trả lời pre-check của trang store là đã mua — trial_sign: sau khi bridge thì xin chứng thực mặt theo kiểu dùng thử — faces: hitopId-productId-version (nhiều mặt cách nhau bằng dấu |) luôn được bridge
 
 # Script tải từ repo này. Đổi mặt / bật tắt trong Parameters của module (Surge không cần sửa file).
-# "?v=3" ở cuối mỗi script-path là số phiên bản script: bump số này khi script đổi để Surge không dùng bản cache.
+# "?v=4" ở cuối mỗi script-path là số phiên bản script: bump số này khi script đổi để Surge không dùng bản cache.
 
 [Script]
-hwf-reroute = type=http-request,pattern=^https?://api-dra\.theme\.dbankcloud\.com/servicesupport/theme/(tis/service/v2/downloadinfo/query|v2/service/resource/getresourcesign)(\?.*)?$,requires-body=true,max-size=131072,timeout=10,debug=true,script-path=https://raw.githubusercontent.com/devanenWl/hw/main/scripts/hwf-reroute.js?v=3,argument="faces={{{faces}}};precheck={{{precheck_fix}}};sign={{{trial_sign}}};auto={{{auto}}}"
-hwf-store = type=http-response,pattern=^https?://api-dra\.theme\.dbankcloud\.com/servicesupport/theme/(tis/service/v2/(experience/apply|downloadinfo/query|getBuySourceByIds)|v2/getDetailResourceInfo\.do)(\?.*)?$,requires-body=true,max-size=1048576,timeout=20,debug=true,script-path=https://raw.githubusercontent.com/devanenWl/hw/main/scripts/hwf-store.js?v=3,argument="faces={{{faces}}};precheck={{{precheck_fix}}};sign={{{trial_sign}}};auto={{{auto}}}"
+hwf-reroute = type=http-request,pattern=^https?://api-dra\.theme\.dbankcloud\.com/servicesupport/theme/(tis/service/v2/downloadinfo/query|v2/service/resource/getresourcesign)(\?.*)?$,requires-body=true,max-size=131072,timeout=10,debug=true,script-path=https://raw.githubusercontent.com/devanenWl/hw/main/scripts/hwf-reroute.js?v=4,argument="faces={{{faces}}};precheck={{{precheck_fix}}};sign={{{trial_sign}}};auto={{{auto}}}"
+hwf-store = type=http-response,pattern=^https?://api-dra\.theme\.dbankcloud\.com/servicesupport/theme/(tis/service/v2/(experience/apply|downloadinfo/query|getBuySourceByIds)|v2/getDetailResourceInfo\.do)(\?.*)?$,requires-body=true,max-size=1048576,timeout=20,debug=true,script-path=https://raw.githubusercontent.com/devanenWl/hw/main/scripts/hwf-store.js?v=4,argument="faces={{{faces}}};precheck={{{precheck_fix}}};sign={{{trial_sign}}};auto={{{auto}}}"
 
 [MITM]
 hostname = %APPEND% api-dra.theme.dbankcloud.com

@@ -21,14 +21,17 @@
 // Shared state in $persistentStore (plain names, no path separators):
 //   hwf-face-<hitopId>    productId|version           learned here from getDetailResourceInfo.do
 //   hwf-bridge-<hitopId>  productId|version|timestamp set here when a pre-check is faked; consumed by hwf-reroute.js
+//   hwf-pre-<id>         hitopId|productId|isZip|timestamp  set by hwf-reroute.js for an H5 pre-check (its body is not
+//                                                   readable here); consumed by fixPrecheck()
 //   hwf-rerouted-<id>     timestamp                   set by hwf-reroute.js; consumed here for the same $request.id
 //
 // Config comes from $argument, produced by the module's parameter table:
 //   faces=<hitopId>-<productId>-<version>|...;precheck=true;sign=true;auto=true
 
-const HWF_VERSION = 3;
+const HWF_VERSION = 4;
 const HWF_DEFAULT_FACES = '2183629533-3e660348253a4a56af00-2.1.1'; // JND491
 const HWF_MARK_TTL_MS = 10 * 60 * 1000;
+const HWF_PRE_TTL_MS = 2 * 60 * 1000;
 const HWF_BRIDGE_TTL_MS = 30 * 60 * 1000;
 const HWF_ENTITLED_VALUE = 1;   // getBuySourceByIds
 const HWF_QUERY_ORDERED = '0';  // downloadinfo/query response
@@ -79,6 +82,17 @@ function hwfStoreWrite(value, key) {
   try { return $persistentStore.write(value, key); } catch (e) { return false; }
 }
 
+// Read a "<value...>|<timestamp>" entry and delete it; null when absent or too old.
+function hwfTakeStamped(key, ttlMs) {
+  const raw = hwfStoreRead(key);
+  if (raw === null || raw === undefined || raw === '') return null;
+  hwfStoreWrite(null, key);
+  const cut = raw.lastIndexOf('|');
+  const stamp = parseInt(cut === -1 ? raw : raw.slice(cut + 1), 10);
+  if (isFinite(stamp) && Date.now() - stamp > ttlMs) return null;
+  return cut === -1 ? '' : raw.slice(0, cut);
+}
+
 function hwfSafeKey(prefix, id) {
   return prefix + String(id === undefined || id === null ? 'na' : id).replace(/[^A-Za-z0-9_-]/g, '_');
 }
@@ -97,25 +111,6 @@ function hwfTakeMark(id) {
 // Exact end-of-path match: "downloadinfo/query" must not also catch "downloadinfo/queryfree".
 function hwfEndsWith(path, tail) {
   return path.length >= tail.length && path.slice(-tail.length) === tail;
-}
-
-function hwfParseForm(text) {
-  const pairs = [];
-  if (!text) return pairs;
-  const parts = String(text).split('&');
-  for (let i = 0; i < parts.length; i++) {
-    const part = parts[i];
-    if (!part) continue;
-    const eq = part.indexOf('=');
-    if (eq === -1) pairs.push([part, '']);
-    else pairs.push([part.slice(0, eq), part.slice(eq + 1)]);
-  }
-  return pairs;
-}
-
-function hwfPick(pairs, key) {
-  for (let i = 0; i < pairs.length; i++) if (pairs[i][0] === key) return pairs[i][1];
-  return undefined;
 }
 
 // The H5 sends the literal string "undefined" when it has no productId yet.
@@ -199,19 +194,22 @@ function hwfUsable(value) {
   }
 
   function fixPrecheck(config) {
-    const form = hwfParseForm(req.body || '');
-    if (hwfPick(form, 'licenseReq')) return false; // a real native request: never fake it
+    // The request script stashed this pre-check's parameters under $request.id (an http-response script
+    // cannot read the request body). A native request carries a real licenseReq and never writes the entry.
+    const pre = hwfTakeStamped(hwfSafeKey('hwf-pre-', req.id), HWF_PRE_TTL_MS);
+    if (pre === null) return false;
+    const preFields = pre.split('|');
+    const hitopId = preFields[0];
+    if (!hitopId) return false;
     let j;
     try { j = JSON.parse(body); } catch (e) { return false; }
     if (parseInt(j.resultcode, 10) === 0) return false; // the server already answered OK (e.g. a purchased face)
-    const hitopId = hwfPick(form, 'hitopid');
-    if (!hitopId) return false;
     const listed = config.faces[hitopId];
     if (!listed && !config.auto) return false;
 
     // Remember the product so the native download that follows can be bridged to experience/apply.
     const learned = String(hwfStoreRead(hwfSafeKey('hwf-face-', hitopId)) || '').split('|');
-    const productId = hwfUsable(hwfPick(form, 'productId')) || hwfUsable(listed && listed.productId) || hwfUsable(learned[0]);
+    const productId = hwfUsable(preFields[1]) || hwfUsable(listed && listed.productId) || hwfUsable(learned[0]);
     const version = hwfUsable(learned[1]) || hwfUsable(listed && listed.version);
     if (productId) {
       hwfStoreWrite(productId + '|' + version + '|' + String(Date.now()), hwfSafeKey('hwf-bridge-', hitopId));

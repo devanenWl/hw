@@ -12,12 +12,14 @@
 //   hwf-bridge-<hitopId>  productId|version|timestamp set by hwf-store.js when the H5 pre-check was answered "not
 //                                                   owned" and faked; consumed here by the next native download
 //   hwf-sign-<hitopId>    timestamp                   set here when a download is bridged; scopes the sign fix
+//   hwf-pre-<id>         hitopId|productId|isZip|timestamp  set here for an H5 pre-check (the response script cannot
+//                                                   read the request body); consumed by hwf-store.js
 //   hwf-rerouted-<id>     timestamp                   set here, consumed by hwf-store.js for the same $request.id
 //
 // The app sends form bodies as RAW "k=v&..." (no URL-encoding), so forms are parsed
 // and rebuilt without any decode/encode step: licenseReq stays byte-identical.
 
-const HWF_VERSION = 3;
+const HWF_VERSION = 4;
 const HWF_DEFAULT_FACES = '2183629533-3e660348253a4a56af00-2.1.1'; // JND491
 const HWF_MARK_TTL_MS = 10 * 60 * 1000;
 const HWF_BRIDGE_TTL_MS = 30 * 60 * 1000;
@@ -197,7 +199,15 @@ function hwfHeadersForBody(headers, body) {
   const pairs = hwfParseForm(isGet ? url.split('?')[1] : (req.body || ''));
   const hitopId = hwfPick(pairs, 'hitopid');
   const licenseReq = hwfPick(pairs, 'licenseReq') || '';
-  if (!hitopId || !licenseReq) return $done({}); // H5 pre-check: handled on the response side
+  if (!licenseReq) {
+    // H5 pre-check. An http-response script cannot read the request body, so hand over what it needs
+    // under $request.id (stable between the paired http-request and http-response scripts).
+    if (method === 'POST' && hitopId) {
+      hwfStoreWrite([hitopId, hwfUsable(hwfPick(pairs, 'productId')), hwfPick(pairs, 'isZip') || '', Date.now()].join('|'),
+        hwfSafeKey('hwf-pre-', req.id));
+    }
+    return $done({});
+  }
 
   const listed = cfg.faces[hitopId];
   // The H5 pre-check for this face was answered "not owned" a moment ago; only then may an
