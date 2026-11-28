@@ -11,7 +11,7 @@ RAW = "https://raw.githubusercontent.com/devanenWl/hw/main"
 PAT_REQ = r"^https?://api-dra\.theme\.dbankcloud\.com/servicesupport/theme/(tis/service/v2/(downloadinfo/query|downloadinfo/queryfree)|v2/service/resource/getresourcesign)(\?.*)?$"
 PAT_RESP = (r"^https?://api-dra\.theme\.dbankcloud\.com/servicesupport/theme/(tis/service/v2/(experience/apply|downloadinfo/(query|queryfree)"
             r"|getBuySourceByIds)|v2/getDetailResourceInfo\.do|v2/service/resource/getresourcesign)(\?.*)?$")
-PAT_API = r"^http://hwf\.bridge/(faces|license)(\?.*)?$"
+PAT_API = r"^http://203\.0\.113\.1/(faces|license)(\?.*)?$"
 ARGS_DESC = ("auto: tự áp dụng cho mọi mặt trả phí mà server trả lời là chưa mua — precheck_fix: trả lời pre-check của trang store là đã mua — "
              "trial_sign: kiểu chứng thực mặt sau khi bridge (trial / normal / none) — sign_tamper: phản thử, sửa status 2 thành 1 hoặc 0 trong chứng thực getresourcesign (off = tắt, mặc định) — "
              "export_faces: các mặt cần lấy content key, hitopId cách nhau bằng dấu gạch đứng, * là mọi mặt — export_pubkey: khoá công khai RSA dạng hex để nhận license — "
@@ -52,7 +52,7 @@ def main():
         "huawei-watchface.sgmodule": make(
             "Huawei WatchFace Bridge",
             'Huawei Health: mặt trả phí chưa mua hiện là "đã mua" trong store và lấy license qua nhánh dùng thử (experience/apply). Cần bật MITM và đã tin CA của Surge. '
-            f"Bản {VERSION}: thêm địa chỉ http://hwf.bridge để app iPhone lấy license và file đã mã hoá; tham số phản thử sign_tamper (mặc định tắt).",
+            f"Bản {VERSION}: thêm địa chỉ http://203.0.113.1 (do Surge tự trả lời) để app iPhone lấy license và file đã mã hoá; tham số phản thử sign_tamper (mặc định tắt).",
             ["# Script tải từ repo này. Đổi mặt / bật tắt trong Parameters của module: tắt rồi bật công tắc của module, bảng Parameters hiện ra lúc bật.",
              f'# "?v={VERSION}" ở cuối mỗi script-path là số phiên bản script: bump số này khi script đổi để Surge không dùng bản cache.',
              "# Muốn lấy key cho một mặt ngay mà không chỉnh Parameters: dùng huawei-watchface-mars.sgmodule.",
@@ -70,7 +70,7 @@ def main():
             "Dùng kèm app iPhone (HuaSideload bản vá): như Huawei WatchFace Bridge nhưng lấy content key của MỌI mặt cài qua bridge và giữ địa chỉ file, "
             "để app tự tải, giải mã và thay thế lên band. Cần bật MITM và đã tin CA của Surge.",
             ["# Chỉ bật một module HWF cùng lúc. Cài mặt trả phí bất kỳ trong Health như thường (bằng bridge) → mở app iPhone → Load from Surge.",
-             f"# App đọc http://hwf.bridge/faces và http://hwf.bridge/license?hitopId=… do chính Surge trả lời (script hwf-export-api.js, bản {VERSION})."],
+             f"# App đọc http://203.0.113.1/faces và http://203.0.113.1/license?hitopId=… — chính Surge trả lời (script hwf-export-api.js, bản {VERSION})."],
             "trial", "off", "*"),
         "huawei-watchface-exp-a.sgmodule": make(
             "HWF Experiment A (sign normal)",

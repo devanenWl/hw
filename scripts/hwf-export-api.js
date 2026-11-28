@@ -1,8 +1,9 @@
 // Surge http-request script — the address the iPhone app reads exported faces from. Surge answers it itself:
-// no server stands behind the name, nothing leaves the phone.
+// nothing stands behind the address, nothing leaves the phone. It is an IP literal (documentation range) so the app
+// needs no DNS lookup before the script runs.
 //
-//   GET http://hwf.bridge/faces                {"faces":[{"hitopId","version","downUrl","license":true,"time"}]}
-//   GET http://hwf.bridge/license?hitopId=ID   {"hitopId","licenseResp","downUrl"}   (404 when there is no license)
+//   GET http://203.0.113.1/faces                {"faces":[{"hitopId","version","downUrl","license":true,"time"}]}
+//   GET http://203.0.113.1/license?hitopId=ID   {"hitopId","licenseResp","downUrl"}   (404 when there is no license)
 //
 // Written by the other two scripts of the module:
 //   hwf-ids               hitopId|hitopId|…     every face a license was exported for (hwf-reroute.js)
@@ -29,7 +30,7 @@ function apiAnswer(status, object) {
 (function main() {
   const req = $request || {};
   const url = String(req.url || '');
-  const path = url.split('?')[0].replace(/^https?:\/\/hwf\.bridge/, '');
+  const path = url.split('?')[0].replace(/^https?:\/\/203\.0\.113\.1/, '');
   const params = (url.split('?')[1] || '').split('&');
   let hitopId = '';
   for (let i = 0; i < params.length; i++) {

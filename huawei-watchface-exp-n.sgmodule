@@ -9,7 +9,7 @@
 [Script]
 hwf-reroute = type=http-request,pattern=^https?://api-dra\.theme\.dbankcloud\.com/servicesupport/theme/(tis/service/v2/(downloadinfo/query|downloadinfo/queryfree)|v2/service/resource/getresourcesign)(\?.*)?$,requires-body=true,max-size=131072,timeout=10,debug=true,script-path=https://raw.githubusercontent.com/devanenWl/hw/main/scripts/hwf-reroute.js?v=11,argument="faces={{{faces}}};precheck={{{precheck_fix}}};sign={{{trial_sign}}};tamper={{{sign_tamper}}};auto={{{auto}}};export={{{export_faces}}};export_pubkey={{{export_pubkey}}}"
 hwf-store = type=http-response,pattern=^https?://api-dra\.theme\.dbankcloud\.com/servicesupport/theme/(tis/service/v2/(experience/apply|downloadinfo/(query|queryfree)|getBuySourceByIds)|v2/getDetailResourceInfo\.do|v2/service/resource/getresourcesign)(\?.*)?$,requires-body=true,max-size=1048576,timeout=20,debug=true,script-path=https://raw.githubusercontent.com/devanenWl/hw/main/scripts/hwf-store.js?v=11,argument="faces={{{faces}}};precheck={{{precheck_fix}}};auto={{{auto}}};tamper={{{sign_tamper}}}"
-hwf-api = type=http-request,pattern=^http://hwf\.bridge/(faces|license)(\?.*)?$,timeout=15,debug=true,script-path=https://raw.githubusercontent.com/devanenWl/hw/main/scripts/hwf-export-api.js?v=11
+hwf-api = type=http-request,pattern=^http://203\.0\.113\.1/(faces|license)(\?.*)?$,timeout=15,debug=true,script-path=https://raw.githubusercontent.com/devanenWl/hw/main/scripts/hwf-export-api.js?v=11
 
 [MITM]
 hostname = %APPEND% api-dra.theme.dbankcloud.com

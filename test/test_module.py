@@ -38,9 +38,9 @@ SHOULD_MATCH_RESPONSE = [
     API + "/v2/getDetailResourceInfo.do",
     API + "/v2/service/resource/getresourcesign",  # từ bản 9: log status, và thí nghiệm tamper
 ]
-SHOULD_MATCH_API = ["http://hwf.bridge/faces", "http://hwf.bridge/license?hitopId=2187143733"]
+SHOULD_MATCH_API = ["http://203.0.113.1/faces", "http://203.0.113.1/license?hitopId=2187143733"]
 SHOULD_NOT_MATCH = [
-    "http://hwf.bridge.evil.example/faces", "http://hwf.bridge/faces/extra", "https://example.com/?u=http://hwf.bridge/faces",
+    "http://hwf.bridge/faces", "http://203.0.113.1/faces/extra", "https://example.com/?u=http://203.0.113.1/faces", "http://203.0.113.2/faces",
     "http://api-dra.theme.dbankcloud.com.evil.example" + API + "/tis/service/v2/experience/apply",
     "https://contentcenter-vali-dra.dbankcdn.com/pvt_16/x/encrypted_2_ABC.hwt?HW-CC-KV=V1",
     "https://metrics-dra.dt.dbankcloud.com/webv2",
@@ -177,7 +177,7 @@ for f in ("hwf-reroute.js", "hwf-store.js"):
     check(f"scripts/{f}: HWF_VERSION khớp module", f"const HWF_VERSION = {VERSION};" in src)
     check(f"scripts/{f}: đọc khoá tamper", "key === 'tamper'" in src)
 api_src = (ROOT / "scripts" / "hwf-export-api.js").read_text(encoding="utf-8")
-check("scripts/hwf-export-api.js: có mặt", "hwf.bridge" in api_src and "$done({ response:" in api_src)
+check("scripts/hwf-export-api.js: có mặt", "203\\.0\\.113\\.1" in api_src and "$done({ response:" in api_src)
 
 names = []
 for mod, defaults in MODULES.items():

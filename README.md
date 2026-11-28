@@ -92,7 +92,7 @@ Script ghi `1` ở chỗ đầu và `"0"` ở chỗ sau.
 
 ## Dùng với app iPhone (thay thế mặt trực tiếp trên band, không Android)
 
-Bản 11 thêm một địa chỉ mà **chính Surge trả lời**, không có server nào sau tên đó, để app iPhone (bản riêng của
+Bản 11 thêm một địa chỉ mà **chính Surge trả lời** (`203.0.113.1`, dải địa chỉ dành cho tài liệu; dùng IP để app không cần tra DNS trước khi script chạy), để app iPhone (bản riêng của
 [HuaSideload](https://github.com/burak4arslan/huawei-watch-sideload-ios)) tự lấy đủ dữ liệu rồi thay thế mặt qua Bluetooth:
 
 ```
@@ -103,8 +103,8 @@ Module này lấy content key của **mọi** mặt cài qua bridge (`export_fac
 
 | Request từ app | Surge trả |
 |---|---|
-| `GET http://hwf.bridge/faces` | `{"faces":[{"hitopId","version","downUrl","license":true,"time"}]}` |
-| `GET http://hwf.bridge/license?hitopId=…` | `{"hitopId","licenseResp","downUrl"}`; 404 nếu chưa có license |
+| `GET http://203.0.113.1/faces` | `{"faces":[{"hitopId","version","downUrl","license":true,"time"}]}` |
+| `GET http://203.0.113.1/license?hitopId=…` | `{"hitopId","licenseResp","downUrl"}`; 404 nếu chưa có license |
 
 Cách dùng:
 
@@ -188,7 +188,7 @@ module thường.
   (`status "2"`), nên band coi mặt là **bản dùng thử**: mặt bị gỡ sau vài phút, và cài một mặt thử khác sẽ thay mặt đang thử.
   Đây là giới hạn của cách "lấy license qua dùng thử", không phải lỗi của script. Thử `trial_sign = normal` rồi `none` để
   biết server trả gì cho chứng thực kiểu thường ở mặt chưa mua, và band phản ứng ra sao.
-- **Đã kiểm trên máy thật (bản 9, 10)**: thí nghiệm A, B, N, xem mục "Phản thử". **Bản 11**: địa chỉ `hwf.bridge` và module iPhone —
+- **Đã kiểm trên máy thật (bản 9, 10)**: thí nghiệm A, B, N, xem mục "Phản thử". **Bản 11**: địa chỉ `203.0.113.1` và module iPhone —
   **chưa kiểm trên máy thật**. Thay thế slot bằng WristMirror (Android) thì người dùng đã chạy được trên TUM-B49 7.0.0.123.
   Phần sửa response của `sign_tamper` được giới hạn trong đúng một ký tự của `status`, chỉ áp cho lượt cài đã bridge, và tự kiểm
   lại rằng chữ ký cùng mọi trường khác không đổi.
@@ -218,7 +218,7 @@ huawei-watchface-exp-b.sgmodule   module thí nghiệm B  (sign_tamper=1)
 huawei-watchface-exp-b0.sgmodule  module thí nghiệm B0 (sign_tamper=0)
 huawei-watchface-exp-n.sgmodule    module thí nghiệm N  (trial_sign=none)
 huawei-watchface-iphone.sgmodule    module cho app iPhone: lấy key của MỌI mặt + địa chỉ file
-scripts/hwf-export-api.js           http-request: trả lời http://hwf.bridge/faces và /license cho app iPhone
+scripts/hwf-export-api.js           http-request: trả lời http://203.0.113.1/faces và /license cho app iPhone
 tools/gen_modules.py                sinh lại bảy file .sgmodule từ một mẫu (VERSION ở đầu file)
 profile/huawei-watchface.conf    profile mẫu độc lập
 scripts/hwf-reroute.js           http-request: bước 3, 5

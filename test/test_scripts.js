@@ -634,30 +634,30 @@ console.log('== module thật: thay placeholder bằng #!arguments rồi chạy 
   });
 }
 
-console.log('== API cho app iPhone (http://hwf.bridge) và dữ liệu mà hai script kia giữ ==');
+console.log('== API cho app iPhone (http://203.0.113.1) và dữ liệu mà hai script kia giữ ==');
 {
   const PUB = 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA0DgnMscs1b46JKV0iSbLCUC+8R//cuHIS4ACICalIYR5Q6k/4ks/z4K/bJcP0gHbCCzPnvlBWa1op2Tx7XuZ5+XW1No8cQI4Fku6d9QMVvYtSqwe4IHZ6iLJi42DZje+mSRgJzEgqEVe8RkqdetejAyUDUrvTRk9J7MyPVDKqmTv0eUz2psjYDh4XpoSF7wnXZXXzk69l7PJ+aSqEOmfjluXCCNRsn+iUwAUVv5TxDRokgauExh8skvRhAS4ow0s4UZ1lOoGrdHzTw3Y8Ufaw7C3kZXaGuX4OFiXw1n+FfWtBZxlKWR+PVX8SB3Yjg1ztoIw6NWPzdaAS016iN3O0wIDAQAB';
   const api = function (url, init) {
     const r = run(apiSrc, { $request: { url: url, method: 'GET', headers: {}, id: 'a1' }, $persistentStore: makeStore(init || {}) });
     return { done: r.done, body: r.done.response ? JSON.parse(r.done.response.body) : null, status: r.done.response && r.done.response.status };
   };
-  let r = api('http://hwf.bridge/faces');
+  let r = api('http://203.0.113.1/faces');
   check('/faces: rỗng khi chưa có gì', r.status === 200 && r.body.faces.length === 0 && r.done.response.headers['Content-Type'].indexOf('application/json') === 0, r.done);
-  r = api('http://hwf.bridge/license?hitopId=2187143733');
+  r = api('http://203.0.113.1/license?hitopId=2187143733');
   check('/license chưa có: 404 với gợi ý', r.status === 404 && /no license/.test(r.body.error), r.done);
-  r = api('http://hwf.bridge/license?hitopId=abc');
+  r = api('http://203.0.113.1/license?hitopId=abc');
   check('/license hitopId sai: 400', r.status === 400, r.done);
-  r = api('http://hwf.bridge/other');
+  r = api('http://203.0.113.1/other');
   check('đường dẫn lạ: 404, không đi ra mạng', r.status === 404 && r.done.response, r.done);
   const kept = { 'hwf-ids': '2187143733|2177195735|2187143733', 'hwf-license-2187143733': 'L'.repeat(800), 'hwf-downurl-2187143733': 'https://cdn/x.hwt?s=1',
     'hwf-facever-2187143733': '2.1.1', 'hwf-lictime-2187143733': '1795000000000' };
-  r = api('http://hwf.bridge/faces', kept);
+  r = api('http://203.0.113.1/faces', kept);
   check('/faces: liệt kê mỗi mặt một lần, kèm license/downUrl/version/time', JSON.stringify(r.body.faces) === JSON.stringify([
     { hitopId: '2187143733', version: '2.1.1', downUrl: 'https://cdn/x.hwt?s=1', license: true, time: 1795000000000 },
     { hitopId: '2177195735', version: '', downUrl: '', license: false, time: 0 }]), r.body);
-  r = api('http://hwf.bridge/license?hitopId=2187143733', kept);
+  r = api('http://203.0.113.1/license?hitopId=2187143733', kept);
   check('/license: trả licenseResp và downUrl', r.status === 200 && r.body.licenseResp === 'L'.repeat(800) && r.body.downUrl === 'https://cdn/x.hwt?s=1' && r.body.hitopId === '2187143733', r.body);
-  r = api('http://hwf.bridge/license?hitopId=2177195735', kept);
+  r = api('http://203.0.113.1/license?hitopId=2177195735', kept);
   check('/license của mặt chỉ có trong danh sách mà chưa có license: 404', r.status === 404, r.done);
 
   // reroute ghi hwf-ids / hwf-lictime- khi xin được license, và hwf-faceid-<id> khi bridge
