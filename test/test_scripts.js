@@ -264,6 +264,11 @@ console.log('== reroute: getresourcesign (trial_sign) ==');
   const stNone = makeStore({ ['hwf-sign-' + ASTRO]: String(Date.now()) });
   reroute(signReq(ASTRO, '0'), { store: stNone, argument: 'sign=none' });
   check('sign=none -> response tự trả, không ghi cho script response', stNone.has('hwf-signreq-na') === false);
+  const stNone2 = makeStore({ ['hwf-sign-' + ASTRO]: String(Date.now()) });
+  const rNone = reroute(signReq(ASTRO, '0'), { store: stNone2, argument: 'sign=none' });
+  check('sign=none: thông báo "no signature sent" đúng 1 lần', rNone.notes.length === 1 && String(rNone.notes[0][0]).indexOf('no signature sent') !== -1, rNone.notes);
+  const rNoneOff = reroute(signReq('999', '0'), { store: stNone2, argument: 'sign=none' });
+  check('sign=none: mặt ngoài bridge -> không thông báo', rNoneOff.notes.length === 0 && rNoneOff.done.response === undefined);
   const r7 = reroute(signReq(ASTRO, '0'), { store: makeStore({ ['hwf-sign-' + ASTRO]: String(Date.now()) }), argument: 'sign=none' });
   check('sign=none: trả response rỗng ngay tại Surge, không gửi lên server', r7.done.response && r7.done.response.status === 200 && r7.done.response.body === '' && r7.done.body === undefined, r7.done);
   const r8 = reroute(signReq('999', '0'), { store: makeStore({ ['hwf-sign-' + ASTRO]: String(Date.now()) }), argument: 'sign=none' });
@@ -428,9 +433,9 @@ console.log('== module cũ vẫn lưu tham số cũ (allpaid=false; signfix=fals
 console.log('== log banner ==');
 {
   const r = precheck(makeStore(), 'b1', pageLoadPrecheck, denied);
-  check('response: phiên bản + cấu hình hiệu lực', r.logs.join('\n').indexOf('[hwf v9] response query auto=true precheck=true') !== -1, r.logs);
+  check('response: phiên bản + cấu hình hiệu lực', r.logs.join('\n').indexOf('[hwf v10] response query auto=true precheck=true') !== -1, r.logs);
   const n = reroute({ url: QUERY, method: 'POST', id: 'b2', headers: {}, body: 'hitopid=' + JND491 + '&licenseReq=' + LIC });
-  check('request: phiên bản + cấu hình hiệu lực', n.logs.join('\n').indexOf('[hwf v9] request downloadinfo/query auto=true sign=trial') !== -1, n.logs);
+  check('request: phiên bản + cấu hình hiệu lực', n.logs.join('\n').indexOf('[hwf v10] request downloadinfo/query auto=true sign=trial') !== -1, n.logs);
   check('request: tamper tắt ghi rõ trong banner', n.logs.join('\n').indexOf(' tamper=off') !== -1, n.logs);
   const q = reroute({ url: API + '/v2/getThemeList.do', method: 'POST', headers: {}, body: '' });
   check('endpoint không khớp: không log, không làm gì', q.logs.length === 0 && q.done.url === undefined);
@@ -596,10 +601,12 @@ console.log('== module thật: thay placeholder bằng #!arguments rồi chạy 
     ['huawei-watchface-exp-a.sgmodule', 'normal', undefined],
     ['huawei-watchface-exp-b.sgmodule', 'trial', '1'],
     ['huawei-watchface-exp-b0.sgmodule', 'trial', '0'],
+    ['huawei-watchface-exp-n.sgmodule', 'none', undefined],
   ].forEach(function (row) {
     const m = readModule(row[0]);
     check(row[0] + ': placeholder được thay hết', !/[{}]{3}/.test(m.reroute.argument) && !/[{}]{3}/.test(m.store.argument), [m.reroute.argument.slice(0, 80), m.store.argument]);
-    check(row[0] + ': script-path là bản ' + 9, /\?v=9$/.test(m.reroute.scriptPath) && /\?v=9$/.test(m.store.scriptPath));
+    const vRe = new RegExp('\\?v=' + 10 + '$');
+    check(row[0] + ': script-path là bản ' + 10, vRe.test(m.reroute.scriptPath) && vRe.test(m.store.scriptPath), [m.reroute.scriptPath, m.store.scriptPath]);
     const st = makeStore();
     const ra = m.reroute.argument, sa = m.store.argument;
     const detail = store({ url: DETAIL, id: 'm0' }, { status: 200, body: detailBody }, { store: st, argument: sa });
@@ -612,11 +619,13 @@ console.log('== module thật: thay placeholder bằng #!arguments rồi chạy 
     const a = store({ url: APPLY, id: 'm2' }, { status: 200, body: applyOk }, { store: st, argument: sa });
     check(row[0] + ': apply response chuẩn hoá', JSON.parse(a.done.body).isOrdered === '0');
     const sg = reroute({ url: SIGN, method: 'POST', id: 'm3', headers: {}, body: JSON.stringify({ watchDeviceInfo: { screen: '466*466' }, operateType: '0', version: '2.1.3', hitopId: ASTRO, mode: '0' }) }, { store: st, argument: ra });
-    check(row[0] + ': getresourcesign request theo trial_sign=' + row[1], (JSON.parse(sg.done.body || '{}').operateType === '1') === (row[1] === 'trial'));
+    if (row[1] === 'none') {
+      check('exp-n: getresourcesign trả response rỗng ngay tại Surge', sg.done.response && sg.done.response.status === 200 && sg.done.response.body === '' && sg.notes.length === 1, sg.done);
+    } else check(row[0] + ': getresourcesign request theo trial_sign=' + row[1], (JSON.parse(sg.done.body || '{}').operateType === '1') === (row[1] === 'trial'));
     const sr = store({ url: SIGN, id: 'm3' }, { status: 200, body: trialBody }, { store: st, argument: sa });
-    if (row[2] === undefined) {
+    if (row[2] === undefined && row[1] !== 'none') {
       check(row[0] + ': getresourcesign response nguyên vẹn', sr.done.body === undefined && sr.notes.length === (row[1] === 'normal' ? 1 : 0), sr.notes);
-    } else {
+    } else if (row[2] !== undefined) {
       check(row[0] + ': status "2" -> "' + row[2] + '"', sr.done.body !== undefined && JSON.parse(sr.done.body).result.content.status === row[2] && sr.notes.length === 1, sr.notes);
     }
   });

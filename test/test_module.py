@@ -7,7 +7,7 @@ from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parent.parent
 OWNER, REPO, BRANCH = "devanenWl", "hw", "main"
-VERSION = 9  # phải khớp HWF_VERSION trong scripts/*.js và ?v= trong script-path
+VERSION = 10  # phải khớp HWF_VERSION trong scripts/*.js và ?v= trong script-path
 RAW = f"https://raw.githubusercontent.com/{OWNER}/{REPO}/{BRANCH}"
 API = "https://api-dra.theme.dbankcloud.com/servicesupport/theme"
 JND491 = "2183629533-3e660348253a4a56af00-2.1.1"
@@ -19,6 +19,7 @@ MODULES = {
     "huawei-watchface-exp-a.sgmodule": ("normal", "off", "none"),   # thí nghiệm a: để nguyên operateType 0
     "huawei-watchface-exp-b.sgmodule": ("trial", "1", "none"),      # thí nghiệm b: status "2" -> "1"
     "huawei-watchface-exp-b0.sgmodule": ("trial", "0", "none"),     # thí nghiệm b, dự phòng: status "2" -> "0"
+    "huawei-watchface-exp-n.sgmodule": ("none", "off", "none"),      # thí nghiệm N: không kèm chứng thực nào
 }
 
 SHOULD_MATCH_REQUEST = [

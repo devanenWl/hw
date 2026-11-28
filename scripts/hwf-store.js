@@ -35,7 +35,7 @@
 //   faces=<hitopId>-<productId>-<version>|...;precheck=true;auto=true;tamper=1   (`sign` is read by hwf-reroute.js only)
 // tamper: the status written over "2" in the getresourcesign response ("1" or "0"); missing/off = never modify it.
 
-const HWF_VERSION = 9;
+const HWF_VERSION = 10;
 const HWF_DEFAULT_FACES = '2183629533-3e660348253a4a56af00-2.1.1'; // JND491
 const HWF_MARK_TTL_MS = 10 * 60 * 1000;
 const HWF_PRE_TTL_MS = 2 * 60 * 1000;

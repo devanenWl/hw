@@ -42,7 +42,7 @@
 // The app sends form bodies as RAW "k=v&..." (no URL-encoding), so forms are parsed
 // and rebuilt without any decode/encode step: licenseReq stays byte-identical.
 
-const HWF_VERSION = 9;
+const HWF_VERSION = 10;
 const HWF_DEFAULT_FACES = '2183629533-3e660348253a4a56af00-2.1.1'; // JND491
 const HWF_MARK_TTL_MS = 10 * 60 * 1000;
 const HWF_BRIDGE_TTL_MS = 30 * 60 * 1000;
@@ -327,6 +327,15 @@ function hwfExportWanted(cfg, hitopId) {
   return !!cfg.exportPub && !!hitopId && (cfg.exportAll || cfg.exportFaces[hitopId] === true);
 }
 
+// A short banner on the phone for the sign experiments (never for the default trial flow).
+function hwfNotify(title, subtitle, text) {
+  try {
+    if (typeof $notification !== 'undefined' && $notification && typeof $notification.post === 'function') {
+      $notification.post(title, subtitle, text);
+    }
+  } catch (e) { /* a failed banner must not touch the request */ }
+}
+
 function hwfHeader(headers, name) {
   const src = headers && typeof headers === 'object' ? headers : {};
   const keys = Object.keys(src);
@@ -441,6 +450,8 @@ function hwfRunExport(spec, hitopId, proceed, exportKey) {
     if (cfg.signMode === 'none') {
       // Empty body: the app caches nothing as the signature and sends the command without TLV tag 8.
       console.log('[hwf v' + HWF_VERSION + '] getresourcesign ' + hid + ': answered locally with an empty body');
+      hwfNotify('HWF sign ' + hid + ': no signature sent', 'getresourcesign answered locally with an empty body',
+        'trial_sign=none. Watch the band: applied? still there after 10 min?');
       return $done({ response: { status: 200, headers: { 'Content-Type': 'application/json;charset=UTF-8' }, body: '' } });
     }
     // Tell hwf-store.js which face this is: the response script cannot read the request body.

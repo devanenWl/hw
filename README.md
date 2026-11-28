@@ -9,7 +9,7 @@ License vẫn do server Huawei cấp; script chỉ đổi request/response ở p
 ## Cài (một chạm)
 
 ```
-surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface.sgmodule%3Fv%3D9
+surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface.sgmodule%3Fv%3D10
 ```
 
 1. **Nếu đã cài bản cũ: xoá module cũ trước** (Modules → vuốt trái để xoá). Giá trị tham số được lưu theo module, và
@@ -18,7 +18,7 @@ surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%
 3. Bật module; trong profile chính phải bật **MITM** và đã cài CA.
 4. Tắt hẳn rồi mở lại Huawei Health (trang store được cache), mở mặt trả phí bất kỳ → nút chuyển thành **Cài đặt**.
 
-`?v=9` ở cuối link (và ở cuối mỗi `script-path` trong module) là số phiên bản. Surge cache script theo URL, nên mỗi lần
+`?v=10` ở cuối link (và ở cuối mỗi `script-path` trong module) là số phiên bản. Surge cache script theo URL, nên mỗi lần
 script đổi, số này tăng để máy bạn chắc chắn tải bản mới.
 
 Muốn tách hẳn khỏi profile đang dùng, có [profile mẫu](profile/huawei-watchface.conf) (mọi lưu lượng đi `DIRECT`):
@@ -30,10 +30,10 @@ surge:///install-config?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%
 ## Bản cài sẵn cho Mars Trajectory (không cần chỉnh gì)
 
 ```
-surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface-mars.sgmodule%3Fv%3D9
+surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface-mars.sgmodule%3Fv%3D10
 ```
 
-Giống module thường (bản 9) nhưng `export_faces` mặc định là `2187143733`: cài Mars Trajectory qua bridge thì license cho khoá của ta
+Giống module thường (bản 10) nhưng `export_faces` mặc định là `2187143733`: cài Mars Trajectory qua bridge thì license cho khoá của ta
 được thêm vào **response JSON** của request `experience/apply` dưới field `hwf_export_license` (app bỏ qua field lạ; trong HAR lấy
 nguyên vẹn). Xoá module thường trước khi bật bản này (hai module cùng lúc sẽ tranh script).
 
@@ -115,42 +115,42 @@ WristMirror/harmony-watch-assistant (cần Android), và Health có giữ mặt 
 
 ## Phản thử: band có kiểm chữ ký của server không?
 
-Chưa ai kiểm trên máy thật xem band **có** từ chối chữ ký sai hay không (phần "band verify chữ ký" tới nay là suy luận từ code app).
-Ba module dưới đây cài sẵn các giá trị để kiểm điều đó, mỗi module là một thí nghiệm. **Chỉ bật một module HWF cùng lúc**
-(xoá hoặc tắt module Huawei WatchFace Bridge / Mars trước).
+Các module dưới đây cài sẵn các giá trị để kiểm điều đó trên máy thật, mỗi module là một thí nghiệm. **Chỉ bật một module HWF
+cùng lúc** (xoá hoặc tắt module Huawei WatchFace Bridge / Mars trước).
 
-| Module | Cài sẵn | Trả lời câu hỏi |
-|---|---|---|
-| A | `trial_sign=normal` | App xin chứng thực **kiểu thường** (`operateType 0`) cho một mặt chưa mua: server trả `status` gì, và band giữ mặt bao lâu? |
-| B | `trial_sign=trial`, `sign_tamper=1` | Chứng thực dùng thử nhưng `status` bị sửa `"2" → "1"`, chữ ký giữ nguyên: band còn áp mặt không? |
-| B0 | `trial_sign=trial`, `sign_tamper=0` | Như B nhưng sửa thành `"0"` (giá trị của mặt free). Dự phòng, chỉ chạy khi cần. |
+| Module | Cài sẵn | Trả lời câu hỏi | Kết quả trên máy thật |
+|---|---|---|---|
+| B | `trial_sign=trial`, `sign_tamper=1` | Chứng thực dùng thử nhưng `status` bị sửa `"2" → "1"`, chữ ký giữ nguyên: band còn áp mặt không? | **Không.** Band từ chối ngay (3 lượt, HAR 22:22): mã 100007/100014 "band kiểm chữ ký thất bại", app hiện "Xác minh không thành công tệp tin mặt đồng hồ. Hãy thử áp dụng lại." |
+| A | `trial_sign=normal` | App xin chứng thực **kiểu thường** (`operateType 0`) cho một mặt chưa mua: server trả `status` gì, band có nhận không? | Server trả **`status "1"`, `recycle "1"`** kèm chữ ký hợp lệ (2 lượt, HAR 22:27), nhưng **band từ chối y như B**. |
+| N | `trial_sign=none` | Không kèm chứng thực nào (Surge trả `getresourcesign` rỗng, app không gửi tag 8): band có nhận lệnh áp mặt không chữ ký không? | **Chưa kiểm** |
+| B0 | `trial_sign=trial`, `sign_tamper=0` | Như B nhưng sửa thành `"0"`. | Chưa chạy; không cần nữa vì B đã bị từ chối vì chữ ký. |
 
 ```
-surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface-exp-a.sgmodule%3Fv%3D9
-surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface-exp-b.sgmodule%3Fv%3D9
-surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface-exp-b0.sgmodule%3Fv%3D9
+surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface-exp-n.sgmodule%3Fv%3D10
+surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface-exp-a.sgmodule%3Fv%3D10
+surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface-exp-b.sgmodule%3Fv%3D10
+surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface-exp-b0.sgmodule%3Fv%3D10
 ```
 
 Cách làm, cho mỗi thí nghiệm:
 
 1. Bật đúng một module ở trên, tắt hẳn rồi mở lại Huawei Health (store được cache).
 2. Bật HTTP capture trong Surge. Mở một mặt trả phí **chưa mua** (ví dụ Mars Trajectory) và bấm **Cài đặt**.
-3. Khi lượt cài chạy tới `getresourcesign`, Surge hiện một thông báo ngắn: `HWF sign <hitopId>` ghi `status` server trả,
-   và với B/B0 thêm `TAMPERED status 2 -> 1`. Dòng tương ứng nằm trong ghi chú của request đó trong HTTP capture
-   (`[hwf] getresourcesign …`). Không thấy thông báo: kiểm tra quyền thông báo của Surge, hoặc xem ghi chú request.
-4. Theo dõi band: mặt có hiện không, và **còn sau 10 phút không** (bản dùng thử vẫn bị gỡ sau vài phút). Lưu lại kết quả.
+3. Khi lượt cài chạy tới `getresourcesign`, Surge hiện một thông báo ngắn `HWF sign <hitopId>`:
+   - **A**: `server status=…`, hoặc `server error resultcode=…` nếu server từ chối.
+   - **B/B0**: `TAMPERED status 2 -> …`.
+   - **N**: `no signature sent`.
+   - Không thấy thông báo: kiểm tra quyền thông báo của Surge, hoặc mở HTTP capture, chọn request `getresourcesign`, xem Notes.
+4. Theo dõi band: mặt có hiện không, và **còn sau 10 phút không**. Lưu lại kết quả.
 5. Xuất HAR như mọi khi để đối chiếu.
 
-| Quan sát trên band | Ý nghĩa |
-|---|---|
-| A: server trả `status "0"/"1"` và band giữ mặt > 10 phút | Server cấp chứng thực thường cho mặt chưa mua → xong, không cần gì khác |
-| A: server vẫn trả `status "2"`, band gỡ mặt như bản dùng thử | Server tự biết mặt chưa mua dù `operateType 0` |
-| B/B0: band **không** áp mặt | Chữ ký sai bị từ chối (bởi band, hoặc bởi app iOS) → chỉ còn đường "thay thế slot" |
-| B/B0: band áp mặt nhưng vẫn gỡ sau vài phút | Band phân loại dùng thử theo lệnh BLE chứ không theo `status` |
-| B/B0: band áp mặt và **giữ luôn** | Band không kiểm chữ ký trên đường này → xong, chỉ bằng Surge |
+Điều đã rút ra từ A và B: trang store (web) không kiểm gì cả, nó chỉ hiện thông báo theo mã lỗi; `getresourcesign` luôn do app
+native gửi, mỗi lượt cài đúng một lần. Việc kiểm xảy ra **ở band**, ngay khi nhận lệnh áp mặt (trước khi truyền file), và band
+kiểm cả chữ ký lẫn nội dung được ký: chữ ký thật nhưng `status "1"`/`recycle "1"` (A) cũng bị từ chối như chữ ký không khớp (B).
+Vậy không thể sửa `status`, và cũng không xin được chứng thực "đã mua" cho mặt chưa mua.
 
-Kỳ vọng tệ nhất là mặt không được cài. Chưa thấy trong APK hay firmware cơ chế nào phạt hay khoá khi nhận chữ ký không khớp,
-nhưng điều đó cũng chưa kiểm trên máy. Xong thì tắt module thí nghiệm và bật lại module thường.
+Tệ nhất trong các lượt đã chạy: mặt không được cài, app và band dùng bình thường. Xong thì tắt module thí nghiệm và bật lại
+module thường.
 
 ## Hạn chế / chưa kiểm
 
@@ -159,9 +159,10 @@ nhưng điều đó cũng chưa kiểm trên máy. Xong thì tắt module thí n
   (`status "2"`), nên band coi mặt là **bản dùng thử**: mặt bị gỡ sau vài phút, và cài một mặt thử khác sẽ thay mặt đang thử.
   Đây là giới hạn của cách "lấy license qua dùng thử", không phải lỗi của script. Thử `trial_sign = normal` rồi `none` để
   biết server trả gì cho chứng thực kiểu thường ở mặt chưa mua, và band phản ứng ra sao.
-- **Bản 9 (chưa kiểm trên máy thật)**: `sign_tamper` và ba module thí nghiệm ở trên. Phần sửa response được giới hạn trong
-  đúng một ký tự của `status`, chỉ áp cho lượt cài đã bridge, và tự kiểm lại rằng chữ ký cùng mọi trường khác không đổi.
-- Logic script được kiểm bằng Node (198 case, gồm kịch bản end-to-end và chạy thử chính các file module); pipeline giải mã được kiểm bằng dữ liệu tổng hợp
+- **Đã kiểm trên máy thật (bản 9)**: thí nghiệm A và B, xem mục "Phản thử". **Bản 10**: thêm thông báo cho `trial_sign=none` và module N — chưa kiểm trên máy thật.
+  Phần sửa response của `sign_tamper` được giới hạn trong đúng một ký tự của `status`, chỉ áp cho lượt cài đã bridge, và tự kiểm
+  lại rằng chữ ký cùng mọi trường khác không đổi.
+- Logic script được kiểm bằng Node (207 case, gồm kịch bản end-to-end và chạy thử chính các file module); pipeline giải mã được kiểm bằng dữ liệu tổng hợp
   (`python3 research/selflic_selftest.py`).
 - **Lỗi đã sửa ở bản 4**: từ bản 2, script response lấy `hitopid` từ body của request, nhưng ở `http-response` script
   Surge không cung cấp `$request.body` (chỉ có `url`, `method`, `headers`, `id`) nên pre-check bị bỏ qua im lặng và nút
@@ -172,8 +173,8 @@ nhưng điều đó cũng chưa kiểm trên máy. Xong thì tắt module thí n
 - Request native iOS cho `downloadinfo/query` là POST form (đã thấy trong HAR 18:44): `productId`, `ver`, `hitopid`,
   `licenseReq`, `isZip`, `isFontGzip`, `type`, `screen`, `verify`, …
 - Chỉ xử lý host `api-dra.theme.dbankcloud.com` (vùng DRA). Vùng khác phải đổi `pattern` và hostname MITM.
-- **Kiểm tra nhanh module đã đúng bản chưa**: mỗi request liên quan có một dòng `[hwf v9] request …` /
-  `[hwf v9] response …` trong ghi chú của Surge (HTTP capture → chọn request → Notes), kèm cấu hình đang hiệu lực
+- **Kiểm tra nhanh module đã đúng bản chưa**: mỗi request liên quan có một dòng `[hwf v10] request …` /
+  `[hwf v10] response …` trong ghi chú của Surge (HTTP capture → chọn request → Notes), kèm cấu hình đang hiệu lực
   (`auto=… precheck=… sign=… tamper=…`). Không thấy dòng này ở `downloadinfo/query` hay `getDetailResourceInfo.do` nghĩa là
   module trên máy vẫn là bản cũ.
 
@@ -185,6 +186,7 @@ huawei-watchface-mars.sgmodule    module cài sẵn lấy key cho Mars Trajector
 huawei-watchface-exp-a.sgmodule   module thí nghiệm A  (trial_sign=normal)
 huawei-watchface-exp-b.sgmodule   module thí nghiệm B  (sign_tamper=1)
 huawei-watchface-exp-b0.sgmodule  module thí nghiệm B0 (sign_tamper=0)
+huawei-watchface-exp-n.sgmodule    module thí nghiệm N  (trial_sign=none)
 profile/huawei-watchface.conf    profile mẫu độc lập
 scripts/hwf-reroute.js           http-request: bước 3, 5
 scripts/hwf-store.js             http-response: bước 1, 2, 4, 6 + getBuySourceByIds
