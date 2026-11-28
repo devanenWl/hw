@@ -28,7 +28,7 @@
 // Config comes from $argument, produced by the module's parameter table:
 //   faces=<hitopId>-<productId>-<version>|...;precheck=true;auto=true   (`sign` is read by hwf-reroute.js only)
 
-const HWF_VERSION = 6;
+const HWF_VERSION = 7;
 const HWF_DEFAULT_FACES = '2183629533-3e660348253a4a56af00-2.1.1'; // JND491
 const HWF_MARK_TTL_MS = 10 * 60 * 1000;
 const HWF_PRE_TTL_MS = 2 * 60 * 1000;

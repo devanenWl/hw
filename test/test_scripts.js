@@ -312,9 +312,9 @@ console.log('== module cũ vẫn lưu tham số cũ (allpaid=false; signfix=fals
 console.log('== log banner ==');
 {
   const r = precheck(makeStore(), 'b1', pageLoadPrecheck, denied);
-  check('response: phiên bản + cấu hình hiệu lực', r.logs.join('\n').indexOf('[hwf v6] response query auto=true precheck=true') !== -1, r.logs);
+  check('response: phiên bản + cấu hình hiệu lực', r.logs.join('\n').indexOf('[hwf v7] response query auto=true precheck=true') !== -1, r.logs);
   const n = reroute({ url: QUERY, method: 'POST', id: 'b2', headers: {}, body: 'hitopid=' + JND491 + '&licenseReq=' + LIC });
-  check('request: phiên bản + cấu hình hiệu lực', n.logs.join('\n').indexOf('[hwf v6] request downloadinfo/query auto=true sign=trial') !== -1, n.logs);
+  check('request: phiên bản + cấu hình hiệu lực', n.logs.join('\n').indexOf('[hwf v7] request downloadinfo/query auto=true sign=trial') !== -1, n.logs);
   const q = reroute({ url: API + '/v2/getThemeList.do', method: 'POST', headers: {}, body: '' });
   check('endpoint không khớp: không log, không làm gì', q.logs.length === 0 && q.done.url === undefined);
 }
@@ -394,6 +394,15 @@ console.log('== export: xin thêm một license cho khoá RSA của ta ==');
     const st4 = stub();
     reroute({ url: freeUrl, method: 'GET', headers: {} }, { argument: 'export=*;export_pubkey=' + PUB, http: st4.client });
     check('export=* : mọi mặt', st4.calls.length === 1);
+    const st5 = stub();
+    reroute({ url: freeUrl, method: 'GET', headers: {} }, { argument: 'export=none;export_pubkey=' + PUB, http: st5.client });
+    check('export=none : tắt', st5.calls.length === 0);
+    const HEX = Buffer.from(PUB, 'base64').toString('hex');
+    const st6 = stub();
+    reroute({ url: freeUrl, method: 'GET', headers: {} }, { argument: 'export=' + FREE + ';export_pubkey=' + HEX, http: st6.client });
+    const kv6 = formToObj(String(st6.calls[0][1].url).split('?')[1]);
+    const pl6 = JSON.parse(Buffer.from(kv6.licenseReq.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString());
+    check('export_pubkey dạng hex -> clientPubKey base64 chuẩn trong licenseReq', st6.calls.length === 1 && pl6.clientInfo.clientPubKey === PUB, pl6.clientInfo.clientPubKey);
   }
   {
     const st = stub();

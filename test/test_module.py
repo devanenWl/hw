@@ -7,7 +7,7 @@ from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parent.parent
 OWNER, REPO, BRANCH = "devanenWl", "hw", "main"
-VERSION = 6  # phải khớp HWF_VERSION trong scripts/*.js và ?v= trong script-path
+VERSION = 7  # phải khớp HWF_VERSION trong scripts/*.js và ?v= trong script-path
 RAW = f"https://raw.githubusercontent.com/{OWNER}/{REPO}/{BRANCH}"
 API = "https://api-dra.theme.dbankcloud.com/servicesupport/theme"
 
@@ -98,7 +98,7 @@ def validate(name, text, is_module):
         if is_module:
             check(f"{script}: argument dùng placeholder", all("{{{%s}}}" % k in arg for k in (("faces", "precheck_fix", "trial_sign", "auto", "export_faces", "export_pubkey") if script == "hwf-reroute" else ("faces", "precheck_fix", "auto"))), arg)
         else:
-            check(f"{script}: argument là giá trị literal", "{{{" not in arg and "faces=2183629533-3e660348253a4a56af00-2.1.1" in arg and "auto=true" in arg and (("sign=trial" in arg and "export=;" in arg) if script == "hwf-reroute" else ("sign=" not in arg)), arg)
+            check(f"{script}: argument là giá trị literal", "{{{" not in arg and "faces=2183629533-3e660348253a4a56af00-2.1.1" in arg and "auto=true" in arg and (("sign=trial" in arg and "export=none;export_pubkey=" in arg) if (script == "hwf-reroute" and not is_module) else (("sign=trial" in arg and "export={{{export_faces}}};export_pubkey={{{export_pubkey}}}" in arg) if script == "hwf-reroute" else ("sign=" not in arg))), arg)
         rx = re.compile(p.get("pattern", ""))
         for u in urls:
             check(f"{script}: khớp {u.rsplit('/', 1)[-1]}", rx.search(u) is not None)
@@ -115,21 +115,27 @@ def validate(name, text, is_module):
         names = [a.partition(":")[0] for a in args.split(",")]
         check("#!arguments khai báo đủ tham số", sorted(names) == ["auto", "export_faces", "export_pubkey", "faces", "precheck_fix", "trial_sign"], names)
         check("mặc định faces của JND491", args.startswith("faces:2183629533-3e660348253a4a56af00-2.1.1,"), args)
-        check("mặc định auto:true, precheck_fix:true, trial_sign:trial, export_faces rỗng", "auto:true" in args and "precheck_fix:true" in args and "trial_sign:trial" in args and "export_faces:," in args, args)
-        check("export_pubkey mặc định là khoá RSA của ta (base64, 392 ký tự)", re.search(r"export_pubkey:([A-Za-z0-9+/=]+)$", args) is not None and len(re.search(r"export_pubkey:([A-Za-z0-9+/=]+)$", args).group(1)) == 392, args[-60:])
+        check("mặc định auto:true, precheck_fix:true, trial_sign:trial", "auto:true" in args and "precheck_fix:true" in args and "trial_sign:trial" in args, args)
+        check("#!arguments không chứa + / = (tránh Surge bỏ qua dòng)", not any(c in args for c in "+/="), args[-60:])
+        pk = re.search(r"export_pubkey:([0-9a-f]+)$", args)
+        check("export_pubkey mặc định là khoá RSA của ta (hex, 588 ký tự)", pk is not None and len(pk.group(1)) == 588, args[-60:])
+        if is_module:
+            check("export_faces mặc định đúng theo module", ("export_faces:2187143733" in args) if "mars" in name else ("export_faces:none" in args), args[:80])
     else:
         check("profile có FINAL", re.search(r"^FINAL,DIRECT$", text, re.M) is not None)
 
 
-validate("huawei-watchface.sgmodule", (ROOT / "huawei-watchface.sgmodule").read_text(encoding="utf-8"), True)
-validate("profile/huawei-watchface.conf", (ROOT / "profile" / "huawei-watchface.conf").read_text(encoding="utf-8"), False)
+for mod, is_mod in (("huawei-watchface.sgmodule", True), ("huawei-watchface-mars.sgmodule", True), ("profile/huawei-watchface.conf", False)):
+    validate(mod, (ROOT / mod).read_text(encoding="utf-8"), is_mod)
 
 module_url = f"{RAW}/huawei-watchface.sgmodule?v={VERSION}"
+mars_url = f"{RAW}/huawei-watchface-mars.sgmodule?v={VERSION}"
 profile_url = f"{RAW}/profile/huawei-watchface.conf"
 print("== link cài ==")
 for f in ("hwf-reroute.js", "hwf-store.js"):
     check(f"scripts/{f}: HWF_VERSION khớp module", f"const HWF_VERSION = {VERSION};" in (ROOT / "scripts" / f).read_text(encoding="utf-8"))
 print("module :", "surge:///install-module?url=" + quote(module_url, safe=""))
+print("mars   :", "surge:///install-module?url=" + quote(mars_url, safe=""))
 print("profile:", "surge:///install-config?url=" + quote(profile_url, safe=""))
 
 print("FAILED" if failures else "OK")

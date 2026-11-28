@@ -6,7 +6,7 @@
 //
 // Config comes from $argument, produced by the module's parameter table:
 //   faces=<hitopId>-<productId>-<version>|<hitopId>-<productId>-<version>;precheck=true;sign=trial;auto=true
-//   export=<hitopId>|<hitopId> (or *);export_pubkey=<base64 SPKI RSA public key>
+//   export=<hitopId>|<hitopId> (or *);export_pubkey=<SPKI RSA public key, hex or base64>
 //
 // sign modes (what the phone forwards to the band as TLV tag 8):
 //   trial  ask the server for the try-out type (operateType 0 -> 1); the band then treats the face as a try-out
@@ -32,7 +32,7 @@
 // The app sends form bodies as RAW "k=v&..." (no URL-encoding), so forms are parsed
 // and rebuilt without any decode/encode step: licenseReq stays byte-identical.
 
-const HWF_VERSION = 6;
+const HWF_VERSION = 7;
 const HWF_DEFAULT_FACES = '2183629533-3e660348253a4a56af00-2.1.1'; // JND491
 const HWF_MARK_TTL_MS = 10 * 60 * 1000;
 const HWF_BRIDGE_TTL_MS = 30 * 60 * 1000;
@@ -71,9 +71,10 @@ function hwfParseConfig(raw) {
     else if (key === 'sign') cfg.signMode = hwfSignMode(value);
     else if (key === 'auto') cfg.auto = hwfBool(value, true);
     else if (key === 'export') {
-      if (value === '*') cfg.exportAll = true;
+      if (value === '*' || value === 'all') cfg.exportAll = true;
+      else if (value === 'none' || value === 'off' || value === '-') cfg.exportFaces = {};
       else value.split('|').forEach(function (id) { id = id.trim(); if (id) cfg.exportFaces[id] = true; });
-    } else if (key === 'export_pubkey') cfg.exportPub = value;
+    } else if (key === 'export_pubkey') cfg.exportPub = hwfPubKeyB64(value);
   }
   // No faces= token at all (or no argument) -> the built-in default list.
   // An explicit empty faces= means "no explicitly listed face" (auto still applies).
@@ -290,6 +291,15 @@ function hwfBuildLicenseReq(keyId, pubB64) {
   const h = hwfB64url(hwfAscii(JSON.stringify(header)));
   const p = hwfB64url(hwfAscii(JSON.stringify(payload)));
   return h + '.' + p + '.' + hwfB64url(hwfHmacSha256(hwfAscii(HWF_SHARE_KEY), hwfAscii(h + '.' + p)));
+}
+
+// The module passes the key as hex (only 0-9a-f, so the parameter line stays simple); base64 is accepted too.
+function hwfPubKeyB64(value) {
+  const v = String(value).trim();
+  if (!/^[0-9a-fA-F]+$/.test(v) || v.length % 2 !== 0) return v;
+  const bytes = new Uint8Array(v.length / 2);
+  for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(v.substr(i * 2, 2), 16);
+  return hwfB64url(bytes).replace(/-/g, '+').replace(/_/g, '/');
 }
 
 function hwfExportWanted(cfg, hitopId) {

@@ -9,7 +9,7 @@ License vẫn do server Huawei cấp; script chỉ đổi request/response ở p
 ## Cài (một chạm)
 
 ```
-surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface.sgmodule%3Fv%3D6
+surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface.sgmodule%3Fv%3D7
 ```
 
 1. **Nếu đã cài bản cũ: xoá module cũ trước** (Modules → vuốt trái để xoá). Giá trị tham số được lưu theo module, và
@@ -18,7 +18,7 @@ surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%
 3. Bật module; trong profile chính phải bật **MITM** và đã cài CA.
 4. Tắt hẳn rồi mở lại Huawei Health (trang store được cache), mở mặt trả phí bất kỳ → nút chuyển thành **Cài đặt**.
 
-`?v=6` ở cuối link (và ở cuối mỗi `script-path` trong module) là số phiên bản. Surge cache script theo URL, nên mỗi lần
+`?v=7` ở cuối link (và ở cuối mỗi `script-path` trong module) là số phiên bản. Surge cache script theo URL, nên mỗi lần
 script đổi, số này tăng để máy bạn chắc chắn tải bản mới.
 
 Muốn tách hẳn khỏi profile đang dùng, có [profile mẫu](profile/huawei-watchface.conf) (mọi lưu lượng đi `DIRECT`):
@@ -27,9 +27,19 @@ Muốn tách hẳn khỏi profile đang dùng, có [profile mẫu](profile/huawe
 surge:///install-config?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fprofile%2Fhuawei-watchface.conf
 ```
 
+## Bản cài sẵn cho Mars Trajectory (không cần chỉnh gì)
+
+```
+surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface-mars.sgmodule%3Fv%3D7
+```
+
+Giống module thường nhưng `export_faces` mặc định là `2187143733`: cài Mars Trajectory qua bridge thì license cho khoá của ta
+được ghi vào ghi chú của request `experience/apply`. Xoá module thường trước khi bật bản này (hai module cùng lúc sẽ tranh script).
+
 ## Tham số
 
-Sửa trong Surge: **Modules → Huawei WatchFace Bridge → Parameters**. Không cần sửa file nào.
+Sửa trong Surge: **Modules → tắt rồi bật công tắc của module** → bảng Parameters hiện ra lúc bật (nó không nằm trong trang
+chi tiết của module). Không cần sửa file nào.
 
 | Tham số | Mặc định | Ý nghĩa |
 |---|---|---|
@@ -37,8 +47,8 @@ Sửa trong Surge: **Modules → Huawei WatchFace Bridge → Parameters**. Khôn
 | `precheck_fix` | `true` | Trả lời pre-check của trang store là "đã mua" kèm `downUrl` giả để H5 chuyển việc cài sang app. |
 | `trial_sign` | `trial` | Kiểu chứng thực mặt (`getresourcesign`) cho lượt cài đã bridge. `trial`: xin theo kiểu dùng thử (`operateType 0 → 1`) — cài được nhưng band coi là bản dùng thử. `normal`: để app xin kiểu thường. `none`: trả response rỗng, không kèm chứng thực. |
 | `faces` | `2183629533-3e660348253a4a56af00-2.1.1` | Danh sách mặt **luôn** được bridge dù không có pre-check: `hitopId-productId-version`, nhiều mặt cách nhau bằng `\|`. |
-| `export_faces` | *(rỗng = tắt)* | Các mặt cần **lấy content key**: `hitopId` cách nhau bằng `\|`, hoặc `*`. Xem mục bên dưới. |
-| `export_pubkey` | khoá RSA-2048 của repo | Khoá công khai (base64, SPKI) để server cấp license; private key đi kèm nằm ngoài repo. |
+| `export_faces` | `none` (tắt) | Các mặt cần **lấy content key**: `hitopId` cách nhau bằng `\|`, hoặc `*`. Xem mục bên dưới. |
+| `export_pubkey` | khoá RSA-2048 của repo | Khoá công khai SPKI (hex, base64 cũng được) để server cấp license; private key đi kèm nằm ngoài repo. |
 
 (`all_paid`, `sign_fix` là tên cũ từ bản 1; script hiện tại không đọc hai khoá đó.)
 
@@ -84,7 +94,7 @@ lại được mã hoá cho cặp khoá riêng của app (Keychain). Cách làm 
 khi app vừa gửi request còn token còn hiệu lực, script gửi kèm một request phụ giống hệt nhưng với `licenseReq` tự dựng
 (định dạng DRM Android: `header.payload.HMAC-SHA256(K)`, `K` reverse từ `libdrmlib.so`), mang khoá công khai RSA của ta.
 
-1. Parameters → `export_faces` = `2177195735` (JND398, mặt free — thử trước trên mặt free).
+1. Parameters → `export_faces` = `2177195735` (JND398, mặt free — thử trước trên mặt free), hoặc dùng bản cài sẵn cho Mars ở trên.
 2. Mở JND398 trong store rồi bấm **Cài đặt** (bật HTTP capture). Request `downloadinfo/queryfree` có ghi chú
    `[hwf-export] 2177195735 resultcode=0 … licenseResp=…`.
 3. Xuất HAR, chạy `python3 research/selflic_export.py --har FILE.har --download` → `ENCR_KEY`, `IV`, và
@@ -102,7 +112,7 @@ band TUM-B49 có cho thay thế hay không; Health có giữ mặt đã thay sau
   (`status "2"`), nên band coi mặt là **bản dùng thử**: mặt bị gỡ sau vài phút, và cài một mặt thử khác sẽ thay mặt đang thử.
   Đây là giới hạn của cách "lấy license qua dùng thử", không phải lỗi của script. Thử `trial_sign = normal` rồi `none` để
   biết server trả gì cho chứng thực kiểu thường ở mặt chưa mua, và band phản ứng ra sao.
-- Logic script được kiểm bằng Node (106 case, gồm kịch bản end-to-end); pipeline giải mã được kiểm bằng dữ liệu tổng hợp
+- Logic script được kiểm bằng Node (108 case, gồm kịch bản end-to-end); pipeline giải mã được kiểm bằng dữ liệu tổng hợp
   (`python3 research/selflic_selftest.py`).
 - **Lỗi đã sửa ở bản 4**: từ bản 2, script response lấy `hitopid` từ body của request, nhưng ở `http-response` script
   Surge không cung cấp `$request.body` (chỉ có `url`, `method`, `headers`, `id`) nên pre-check bị bỏ qua im lặng và nút
@@ -113,8 +123,8 @@ band TUM-B49 có cho thay thế hay không; Health có giữ mặt đã thay sau
 - Request native iOS cho `downloadinfo/query` là POST form (đã thấy trong HAR 18:44): `productId`, `ver`, `hitopid`,
   `licenseReq`, `isZip`, `isFontGzip`, `type`, `screen`, `verify`, …
 - Chỉ xử lý host `api-dra.theme.dbankcloud.com` (vùng DRA). Vùng khác phải đổi `pattern` và hostname MITM.
-- **Kiểm tra nhanh module đã đúng bản chưa**: mỗi request liên quan có một dòng `[hwf v6] request …` /
-  `[hwf v6] response …` trong ghi chú của Surge (HTTP capture → chọn request → Notes), kèm cấu hình đang hiệu lực
+- **Kiểm tra nhanh module đã đúng bản chưa**: mỗi request liên quan có một dòng `[hwf v7] request …` /
+  `[hwf v7] response …` trong ghi chú của Surge (HTTP capture → chọn request → Notes), kèm cấu hình đang hiệu lực
   (`auto=… precheck=…`). Không thấy dòng này ở `downloadinfo/query` hay `getDetailResourceInfo.do` nghĩa là module trên
   máy vẫn là bản cũ.
 
@@ -122,6 +132,7 @@ band TUM-B49 có cho thay thế hay không; Health có giữ mặt đã thay sau
 
 ```
 huawei-watchface.sgmodule      module (Parameter Tables + [Script] + [MITM])
+huawei-watchface-mars.sgmodule  module cài sẵn lấy key cho Mars Trajectory
 profile/huawei-watchface.conf  profile mẫu độc lập
 scripts/hwf-reroute.js         http-request: bước 3, 5
 scripts/hwf-store.js           http-response: bước 1, 2, 4 + getBuySourceByIds
