@@ -1,10 +1,10 @@
 // Surge http-request script — Huawei Health watchface bridge (request side)
 //
 //   downloadinfo/query (native, with licenseReq) -> experience/apply for bridged faces
-//   getresourcesign                           -> operateType "0" -> "1" right after a bridged download (signfix)
+//   getresourcesign                           -> operateType "0" -> "1" right after a bridged download (sign)
 //
 // Config comes from $argument, produced by the module's parameter table:
-//   faces=<hitopId>-<productId>-<version>|<hitopId>-<productId>-<version>;precheck=true;signfix=true;allpaid=true
+//   faces=<hitopId>-<productId>-<version>|<hitopId>-<productId>-<version>;precheck=true;sign=true;auto=true
 // (`:` is accepted as the field separator too.)
 //
 // Shared state in $persistentStore (plain names, no path separators):
@@ -17,6 +17,7 @@
 // The app sends form bodies as RAW "k=v&..." (no URL-encoding), so forms are parsed
 // and rebuilt without any decode/encode step: licenseReq stays byte-identical.
 
+const HWF_VERSION = 3;
 const HWF_DEFAULT_FACES = '2183629533-3e660348253a4a56af00-2.1.1'; // JND491
 const HWF_MARK_TTL_MS = 10 * 60 * 1000;
 const HWF_BRIDGE_TTL_MS = 30 * 60 * 1000;
@@ -30,7 +31,7 @@ function hwfBool(value, fallback) {
 }
 
 function hwfParseConfig(raw) {
-  const cfg = { faces: {}, allPaid: true, precheck: true, signFix: true };
+  const cfg = { faces: {}, auto: true, precheck: true, sign: true };
   const text = typeof raw === 'string' ? raw.trim() : '';
   const faceTokens = [];
   const tokens = text.split(';');
@@ -43,11 +44,11 @@ function hwfParseConfig(raw) {
     const value = token.slice(eq + 1).trim();
     if (key === 'faces') faceTokens.push(value);
     else if (key === 'precheck') cfg.precheck = hwfBool(value, true);
-    else if (key === 'signfix') cfg.signFix = hwfBool(value, true);
-    else if (key === 'allpaid') cfg.allPaid = hwfBool(value, true);
+    else if (key === 'sign') cfg.sign = hwfBool(value, true);
+    else if (key === 'auto') cfg.auto = hwfBool(value, true);
   }
   // No faces= token at all (or no argument) -> the built-in default list.
-  // An explicit empty faces= means "no explicitly listed face" (allpaid still applies).
+  // An explicit empty faces= means "no explicitly listed face" (auto still applies).
   const items = (faceTokens.length ? faceTokens.join('|') : HWF_DEFAULT_FACES).split('|');
   for (let i = 0; i < items.length; i++) {
     const fields = items[i].split(/[:\-]/);
@@ -169,11 +170,17 @@ function hwfHeadersForBody(headers, body) {
   const isSign = hwfEndsWith(path, '/v2/service/resource/getresourcesign');
   if (!isQuery && !isSign) return $done({});
 
+  // One line per matched request (visible in the request notes): version and effective configuration.
+  // Only `faces`, `precheck`, `sign`, `auto` are read; `allpaid`/`signfix` from an older module are ignored,
+  // so values saved with that module cannot switch the bridge off.
+  console.log('[hwf v' + HWF_VERSION + '] request ' + (isSign ? 'getresourcesign' : 'downloadinfo/query') +
+    ' auto=' + cfg.auto + ' sign=' + cfg.sign + ' faces=' + Object.keys(cfg.faces).length);
+
   // ---- getresourcesign: ask for the sign type the server issues for an unowned face ----
   // The phone does not read this response; it forwards it verbatim to the band (TLV tag 8),
   // which verifies the signature itself, so the response must stay untouched.
   if (isSign) {
-    if (!cfg.signFix || method !== 'POST') return $done({});
+    if (!cfg.sign || method !== 'POST') return $done({});
     let j;
     try { j = JSON.parse(req.body || '{}'); } catch (e) { return $done({}); }
     const hid = j && j.hitopId !== undefined ? String(j.hitopId) : '';
@@ -197,7 +204,7 @@ function hwfHeadersForBody(headers, body) {
   // unlisted face be bridged, so purchased faces and real trials are never touched.
   let bridged = [];
   if (!listed) {
-    if (!cfg.allPaid) return $done({});
+    if (!cfg.auto) return $done({});
     const bridgeRaw = hwfTakeStamped(hwfSafeKey('hwf-bridge-', hitopId), HWF_BRIDGE_TTL_MS);
     if (bridgeRaw === null) return $done({});
     bridged = bridgeRaw.split('|');

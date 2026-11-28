@@ -24,8 +24,9 @@
 //   hwf-rerouted-<id>     timestamp                   set by hwf-reroute.js; consumed here for the same $request.id
 //
 // Config comes from $argument, produced by the module's parameter table:
-//   faces=<hitopId>-<productId>-<version>|...;precheck=true;signfix=true;allpaid=true
+//   faces=<hitopId>-<productId>-<version>|...;precheck=true;sign=true;auto=true
 
+const HWF_VERSION = 3;
 const HWF_DEFAULT_FACES = '2183629533-3e660348253a4a56af00-2.1.1'; // JND491
 const HWF_MARK_TTL_MS = 10 * 60 * 1000;
 const HWF_BRIDGE_TTL_MS = 30 * 60 * 1000;
@@ -41,7 +42,7 @@ function hwfBool(value, fallback) {
 }
 
 function hwfParseConfig(raw) {
-  const cfg = { faces: {}, allPaid: true, precheck: true, signFix: true };
+  const cfg = { faces: {}, auto: true, precheck: true, sign: true };
   const text = typeof raw === 'string' ? raw.trim() : '';
   const faceTokens = [];
   const tokens = text.split(';');
@@ -54,11 +55,11 @@ function hwfParseConfig(raw) {
     const value = token.slice(eq + 1).trim();
     if (key === 'faces') faceTokens.push(value);
     else if (key === 'precheck') cfg.precheck = hwfBool(value, true);
-    else if (key === 'signfix') cfg.signFix = hwfBool(value, true);
-    else if (key === 'allpaid') cfg.allPaid = hwfBool(value, true);
+    else if (key === 'sign') cfg.sign = hwfBool(value, true);
+    else if (key === 'auto') cfg.auto = hwfBool(value, true);
   }
   // No faces= token at all (or no argument) -> the built-in default list.
-  // An explicit empty faces= means "no explicitly listed face" (allpaid still applies).
+  // An explicit empty faces= means "no explicitly listed face" (auto still applies).
   const items = (faceTokens.length ? faceTokens.join('|') : HWF_DEFAULT_FACES).split('|');
   for (let i = 0; i < items.length; i++) {
     const fields = items[i].split(/[:\-]/);
@@ -135,6 +136,12 @@ function hwfUsable(value) {
   const isBuy = hwfEndsWith(path, '/tis/service/v2/getBuySourceByIds');
   const isDetail = hwfEndsWith(path, '/v2/getDetailResourceInfo.do');
 
+  // One line per matched response (visible in the request notes): version and effective configuration.
+  // Only `faces`, `precheck`, `sign`, `auto` are read; `allpaid`/`signfix` from an older module are ignored,
+  // so values saved with that module cannot switch the bridge off.
+  console.log('[hwf v' + HWF_VERSION + '] response ' + (isApply ? 'apply' : isQuery ? 'query' : isBuy ? 'buy' : 'detail') +
+    ' auto=' + cfg.auto + ' precheck=' + cfg.precheck + ' faces=' + Object.keys(cfg.faces).length);
+
   let body = resp.body;
   let changed = false;
 
@@ -200,7 +207,7 @@ function hwfUsable(value) {
     const hitopId = hwfPick(form, 'hitopid');
     if (!hitopId) return false;
     const listed = config.faces[hitopId];
-    if (!listed && !config.allPaid) return false;
+    if (!listed && !config.auto) return false;
 
     // Remember the product so the native download that follows can be bridged to experience/apply.
     const learned = String(hwfStoreRead(hwfSafeKey('hwf-face-', hitopId)) || '').split('|');
@@ -245,7 +252,7 @@ function hwfUsable(value) {
           : (node.hitopid !== undefined ? String(node.hitopid) : String(node.id));
         const isListed = wanted[hid] === true;
         const isPaid = String(node.isCharge) === '1';
-        if (isListed || (config.allPaid && isPaid)) {
+        if (isListed || (config.auto && isPaid)) {
           if (flip(node)) n++;
         }
       }

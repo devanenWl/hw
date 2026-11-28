@@ -7,6 +7,7 @@ from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parent.parent
 OWNER, REPO, BRANCH = "devanenWl", "hw", "main"
+VERSION = 3  # phải khớp HWF_VERSION trong scripts/*.js và ?v= trong script-path
 RAW = f"https://raw.githubusercontent.com/{OWNER}/{REPO}/{BRANCH}"
 API = "https://api-dra.theme.dbankcloud.com/servicesupport/theme"
 
@@ -88,17 +89,16 @@ def validate(name, text, is_module):
         check(f"{script}: type", p.get("type") == kind, p.get("type"))
         check(f"{script}: requires-body=true", p.get("requires-body") == "true")
         check(f"{script}: timeout hợp lệ", p.get("timeout", "").isdigit() and int(p["timeout"]) >= 5, p.get("timeout"))
-        check(f"{script}: script-update-interval <= 300s (tránh cache script cũ)", p.get("script-update-interval", "").isdigit() and int(p["script-update-interval"]) <= 300, p.get("script-update-interval"))
         path = "scripts/" + script + ".js"
-        check(f"{script}: script-path trỏ tới repo", p.get("script-path") == f"{RAW}/{path}", p.get("script-path"))
+        check(f"{script}: script-path trỏ tới repo", p.get("script-path") == f"{RAW}/{path}?v={VERSION}", p.get("script-path"))
         check(f"{script}: file script tồn tại", (ROOT / path).is_file())
         arg = p.get("argument", "")
         check(f"{script}: argument được bọc trong dấu ngoặc kép", arg.startswith('"') and arg.endswith('"'), arg)
         check(f"{script}: argument không chứa dấu phẩy", "," not in arg)
         if is_module:
-            check(f"{script}: argument dùng placeholder", all("{{{%s}}}" % k in arg for k in ("faces", "precheck_fix", "sign_fix", "all_paid")), arg)
+            check(f"{script}: argument dùng placeholder", all("{{{%s}}}" % k in arg for k in ("faces", "precheck_fix", "trial_sign", "auto")), arg)
         else:
-            check(f"{script}: argument là giá trị literal", "{{{" not in arg and "faces=2183629533-3e660348253a4a56af00-2.1.1" in arg and "allpaid=true" in arg and "signfix=true" in arg, arg)
+            check(f"{script}: argument là giá trị literal", "{{{" not in arg and "faces=2183629533-3e660348253a4a56af00-2.1.1" in arg and "auto=true" in arg and "sign=true" in arg, arg)
         rx = re.compile(p.get("pattern", ""))
         for u in urls:
             check(f"{script}: khớp {u.rsplit('/', 1)[-1]}", rx.search(u) is not None)
@@ -113,9 +113,9 @@ def validate(name, text, is_module):
             check(f"metadata #!{key}", re.search(rf"^#!{key}=.+$", text, re.M) is not None)
         args = re.search(r"^#!arguments=(.+)$", text, re.M).group(1)
         names = [a.partition(":")[0] for a in args.split(",")]
-        check("#!arguments khai báo đủ tham số", sorted(names) == ["all_paid", "faces", "precheck_fix", "sign_fix"], names)
+        check("#!arguments khai báo đủ tham số", sorted(names) == ["auto", "faces", "precheck_fix", "trial_sign"], names)
         check("mặc định faces của JND491", args.startswith("faces:2183629533-3e660348253a4a56af00-2.1.1,"), args)
-        check("mặc định all_paid/precheck_fix/sign_fix = true", all(f"{k}:true" in args for k in ("all_paid", "precheck_fix", "sign_fix")), args)
+        check("mặc định auto/precheck_fix/trial_sign = true", all(f"{k}:true" in args for k in ("auto", "precheck_fix", "trial_sign")), args)
     else:
         check("profile có FINAL", re.search(r"^FINAL,DIRECT$", text, re.M) is not None)
 
@@ -123,9 +123,11 @@ def validate(name, text, is_module):
 validate("huawei-watchface.sgmodule", (ROOT / "huawei-watchface.sgmodule").read_text(encoding="utf-8"), True)
 validate("profile/huawei-watchface.conf", (ROOT / "profile" / "huawei-watchface.conf").read_text(encoding="utf-8"), False)
 
-module_url = f"{RAW}/huawei-watchface.sgmodule"
+module_url = f"{RAW}/huawei-watchface.sgmodule?v={VERSION}"
 profile_url = f"{RAW}/profile/huawei-watchface.conf"
 print("== link cài ==")
+for f in ("hwf-reroute.js", "hwf-store.js"):
+    check(f"scripts/{f}: HWF_VERSION khớp module", f"const HWF_VERSION = {VERSION};" in (ROOT / "scripts" / f).read_text(encoding="utf-8"))
 print("module :", "surge:///install-module?url=" + quote(module_url, safe=""))
 print("profile:", "surge:///install-config?url=" + quote(profile_url, safe=""))
 

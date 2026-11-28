@@ -9,13 +9,17 @@ License vẫn do server Huawei cấp; script chỉ đổi request/response ở p
 ## Cài (một chạm)
 
 ```
-surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface.sgmodule
+surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface.sgmodule%3Fv%3D3
 ```
 
-1. Mở link trên trên thiết bị có Surge → **Install** (module tự thêm hostname MITM `api-dra.theme.dbankcloud.com`).
-   Nếu đã cài bản cũ: xoá module cũ hoặc bấm **Update** để lấy script mới.
-2. Bật module; trong profile chính phải bật **MITM** và đã cài CA.
-3. Tắt hẳn rồi mở lại Huawei Health (trang store được cache), mở mặt trả phí bất kỳ → nút chuyển thành **Cài đặt**.
+1. **Nếu đã cài bản cũ: xoá module cũ trước** (Modules → vuốt trái để xoá). Giá trị tham số được lưu theo module, và
+   module cũ giữ tham số cũ (`all_paid: false`) làm script bỏ qua mọi mặt ngoài `faces`.
+2. Mở link trên trên thiết bị có Surge → **Install** (module tự thêm hostname MITM `api-dra.theme.dbankcloud.com`).
+3. Bật module; trong profile chính phải bật **MITM** và đã cài CA.
+4. Tắt hẳn rồi mở lại Huawei Health (trang store được cache), mở mặt trả phí bất kỳ → nút chuyển thành **Cài đặt**.
+
+`?v=3` ở cuối link (và ở cuối mỗi `script-path` trong module) là số phiên bản. Surge cache script theo URL, nên mỗi lần
+script đổi, số này tăng để máy bạn chắc chắn tải bản mới.
 
 Muốn tách hẳn khỏi profile đang dùng, có [profile mẫu](profile/huawei-watchface.conf) (mọi lưu lượng đi `DIRECT`):
 
@@ -29,10 +33,12 @@ Sửa trong Surge: **Modules → Huawei WatchFace Bridge → Parameters**. Khôn
 
 | Tham số | Mặc định | Ý nghĩa |
 |---|---|---|
-| `all_paid` | `true` | Tự áp dụng cho **mọi** mặt trả phí mà server trả lời là chưa mua (ở pre-check). Mặt đã mua thật không bị đụng. |
+| `auto` | `true` | Tự áp dụng cho **mọi** mặt trả phí mà server trả lời là chưa mua (ở pre-check). Mặt đã mua thật không bị đụng. |
 | `precheck_fix` | `true` | Trả lời pre-check của trang store là "đã mua" kèm `downUrl` giả để H5 chuyển việc cài sang app. |
-| `sign_fix` | `true` | Sau khi bridge, xin chứng thực mặt (`getresourcesign`) theo kiểu dùng thử (`operateType 1`). |
+| `trial_sign` | `true` | Sau khi bridge, xin chứng thực mặt (`getresourcesign`) theo kiểu dùng thử (`operateType 1`). |
 | `faces` | `2183629533-3e660348253a4a56af00-2.1.1` | Danh sách mặt **luôn** được bridge dù không có pre-check: `hitopId-productId-version`, nhiều mặt cách nhau bằng `\|`. |
+
+(`all_paid`, `sign_fix` là tên cũ từ bản 1; script hiện tại không đọc hai khoá đó.)
 
 Mặc định không cần cấu hình gì thêm. Lấy `hitopId` / `productId` / `version` của một mặt nếu muốn liệt kê tay:
 bật HTTP capture trong Surge, mở trang chi tiết của mặt, xem response của `…/v2/getDetailResourceInfo.do`.
@@ -52,7 +58,7 @@ Trang store là một H5 (`watchFace/X59PCZNHRmi_WjPs8Iot1w`). Với app bản D
 | 2 | `POST …/tis/service/v2/downloadinfo/query` (`licenseReq` rỗng) | response | Server trả lỗi "chưa mua" → trả `resultcode 0`, `isOrdered "0"`, `downUrl` khác rỗng; ghi nhớ sản phẩm để bridge |
 | 3 | `POST/GET …/downloadinfo/query` (app native, có `licenseReq`) | request | Đổi URL sang `…/experience/apply`, dựng lại body |
 | 4 | response của `experience/apply` | response | Bổ sung trường theo dạng response của `downloadinfo/query` |
-| 5 | `POST …/v2/service/resource/getresourcesign` | request | `operateType 0 → 1` cho mặt vừa bridge (chỉ với `sign_fix`) |
+| 5 | `POST …/v2/service/resource/getresourcesign` | request | `operateType 0 → 1` cho mặt vừa bridge (chỉ với `trial_sign`) |
 
 - `licenseReq` do app sinh ra được giữ nguyên từng byte (body form của Huawei không URL-encode).
 - Response lỗi của `experience/apply` được trả nguyên cho app.
@@ -76,11 +82,14 @@ Script ghi `1` ở chỗ đầu và `"0"` ở chỗ sau.
   (`getTrialList` trả `trialTime`). Khi server từ chối, app báo lỗi và không có license.
 - **Phía band chưa rõ.** Bản bridge làm app cài mặt như mặt đã mua (không có timer 5 phút phía điện thoại), nhưng chứng
   thực mặt là loại dùng thử (`status "2"`). Band có chấp nhận tổ hợp này, có tự đánh dấu dùng thử hay không thì phải
-  thử mới biết. Nếu band từ chối, tắt `sign_fix` để thử xin chứng thực kiểu thường.
+  thử mới biết. Nếu band từ chối, tắt `trial_sign` để thử xin chứng thực kiểu thường.
 - **Chưa có mẫu request native iOS** cho `downloadinfo/query` (bản cũ dừng ở H5). Script xử lý cả GET lẫn POST;
   `productId`/`version` lấy từ request, rồi từ thông tin đã ghi nhớ ở bước 1–2.
 - Chỉ xử lý host `api-dra.theme.dbankcloud.com` (vùng DRA). Vùng khác phải đổi `pattern` và hostname MITM.
-- Xem log: mỗi request có ghi chú `[hwf] …` (`debug=true`).
+- **Kiểm tra nhanh module đã đúng bản chưa**: mỗi request liên quan có đúng một dòng `[hwf v3] request …` /
+  `[hwf v3] response …` trong ghi chú của Surge (HTTP capture → chọn request → Notes), kèm cấu hình đang hiệu lực
+  (`auto=… precheck=…`). Không thấy dòng này ở `downloadinfo/query` hay `getDetailResourceInfo.do` nghĩa là module trên
+  máy vẫn là bản cũ.
 
 ## Cấu trúc
 
