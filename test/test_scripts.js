@@ -38,22 +38,31 @@ function makeStore(init) {
   };
 }
 
+// Deterministic timers: callbacks are queued and drained after main() returns, so a side request that
+// never answers still reaches the watchdog. $httpClient stubs answer synchronously.
 function run(src, env) {
-  const captured = { done: undefined, logs: [] };
+  env = env || {};
+  const timers = env.__timers || { setTimeout: function (f) { queue.push(f); return queue.length; }, clearTimeout: function () {} };
+  const queue = [];
+  const captured = { done: undefined, logs: [], sandbox: null };
   const sandbox = {
     console: { log: function (m) { captured.logs.push(String(m)); } },
     $done: function (obj) { captured.done = obj || {}; },
+    setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout,
   };
-  Object.keys(env || {}).forEach(function (key) { sandbox[key] = env[key]; });
+  Object.keys(env).forEach(function (key) { if (key !== '__timers') sandbox[key] = env[key]; });
   vm.createContext(sandbox);
   vm.runInContext(src, sandbox, { timeout: 2000 });
+  while (captured.done === undefined && queue.length) queue.shift()();
   if (captured.done === undefined) throw new Error('$done() was not called');
+  captured.sandbox = sandbox;
   return captured;
 }
 
 function reroute(req, options) {
   options = options || {};
-  return run(rerouteSrc, { $request: req, $argument: options.argument, $persistentStore: options.store || makeStore() });
+  return run(rerouteSrc, { $request: req, $argument: options.argument, $persistentStore: options.store || makeStore(),
+    $httpClient: options.http, __timers: options.timers });
 }
 // Surge only exposes url/method/headers/id of the request to an http-response script (no body).
 function store(req, resp, options) {
@@ -303,10 +312,10 @@ console.log('== module cũ vẫn lưu tham số cũ (allpaid=false; signfix=fals
 console.log('== log banner ==');
 {
   const r = precheck(makeStore(), 'b1', pageLoadPrecheck, denied);
-  check('response: phiên bản + cấu hình hiệu lực', r.logs.join('\n').indexOf('[hwf v5] response query auto=true precheck=true') !== -1, r.logs);
+  check('response: phiên bản + cấu hình hiệu lực', r.logs.join('\n').indexOf('[hwf v6] response query auto=true precheck=true') !== -1, r.logs);
   const n = reroute({ url: QUERY, method: 'POST', id: 'b2', headers: {}, body: 'hitopid=' + JND491 + '&licenseReq=' + LIC });
-  check('request: phiên bản + cấu hình hiệu lực', n.logs.join('\n').indexOf('[hwf v5] request downloadinfo/query auto=true sign=trial') !== -1, n.logs);
-  const q = reroute({ url: API + '/tis/service/v2/downloadinfo/queryfree?hitopid=' + JND491, method: 'GET', headers: {}, body: '' });
+  check('request: phiên bản + cấu hình hiệu lực', n.logs.join('\n').indexOf('[hwf v6] request downloadinfo/query auto=true sign=trial') !== -1, n.logs);
+  const q = reroute({ url: API + '/v2/getThemeList.do', method: 'POST', headers: {}, body: '' });
   check('endpoint không khớp: không log, không làm gì', q.logs.length === 0 && q.done.url === undefined);
 }
 
@@ -325,6 +334,93 @@ console.log('== kịch bản end-to-end (cùng một $persistentStore) ==');
   check('5. getresourcesign -> operateType 1', JSON.parse(sg.done.body).operateType === '1');
   const sr = store({ url: SIGN, id: 's4' }, { status: 200, body: JSON.stringify({ result: { content: { hitopId: ASTRO, status: '2' }, contentSign: 'SIG' } }) }, { store: st });
   check('6. response sign nguyên vẹn', sr.done.body === undefined);
+}
+
+console.log('== export: xin thêm một license cho khoá RSA của ta ==');
+{
+  const PUB = 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA0DgnMscs1b46JKV0iSbLCUC+8R//cuHIS4ACICalIYR5Q6k/4ks/z4K/bJcP0gHbCCzPnvlBWa1op2Tx7XuZ5+XW1No8cQI4Fku6d9QMVvYtSqwe4IHZ6iLJi42DZje+mSRgJzEgqEVe8RkqdetejAyUDUrvTRk9J7MyPVDKqmTv0eUz2psjYDh4XpoSF7wnXZXXzk69l7PJ+aSqEOmfjluXCCNRsn+iUwAUVv5TxDRokgauExh8skvRhAS4ow0s4UZ1lOoGrdHzTw3Y8Ufaw7C3kZXaGuX4OFiXw1n+FfWtBZxlKWR+PVX8SB3Yjg1ztoIw6NWPzdaAS016iN3O0wIDAQAB';
+  const FREE = '2177195735';
+  const freeUrl = API + '/tis/service/v2/downloadinfo/queryfree?hitopid=' + FREE + '&licenseReq=' + LIC + '&screen=466*466&type=1';
+  const sha = require('crypto');
+  const hexOf = function (u8) { return Buffer.from(u8).toString('hex'); };
+  const b64u = function (buf) { return buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_'); };
+
+  const prim = run(rerouteSrc, { $request: { url: 'https://example.invalid/other', method: 'GET', headers: {} } }).sandbox;
+  check('SHA-256("")', hexOf(prim.hwfSha256(new Uint8Array(0))) === sha.createHash('sha256').update('').digest('hex'));
+  check('SHA-256("abc")', hexOf(prim.hwfSha256(prim.hwfAscii('abc'))) === sha.createHash('sha256').update('abc').digest('hex'));
+  const long = 'abc'.repeat(200);
+  check('SHA-256 600 byte (nhiều khối)', hexOf(prim.hwfSha256(prim.hwfAscii(long))) === sha.createHash('sha256').update(long).digest('hex'));
+  const longKey = 'k'.repeat(100);
+  check('HMAC-SHA256 với khoá > 64 byte', hexOf(prim.hwfHmacSha256(prim.hwfAscii(longKey), prim.hwfAscii(long))) === sha.createHmac('sha256', longKey).update(long).digest('hex'));
+  check('base64url giữ padding "="', prim.hwfB64url(prim.hwfAscii('{"a":1}')) === b64u(Buffer.from('{"a":1}')));
+
+  prim.hwfNonce = function () { return '00112233445566778899aabbccddeeff'; };
+  prim.hwfStamp = function () { return '20261128120000'; };
+  const parts = prim.hwfBuildLicenseReq(FREE + '1', PUB).split('.');
+  const dec = function (x) { return Buffer.from(x.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString(); };
+  check('licenseReq header đúng dạng Android', dec(parts[0]) === '{"version":"1.0","nonce":"00112233445566778899aabbccddeeff","signAlg":1}', dec(parts[0]));
+  check('licenseReq payload mang pubkey của ta + keyId', dec(parts[1]) === '{"clientInfo":{"clientTimestamp":"20261128120000","clientVersion":"1.0","clientOSAPIVersion":34,"clientPubKey":"' + PUB + '"},"contentInfo":{"keyid":"21771957351"}}', dec(parts[1]));
+  check('chữ ký = HMAC-SHA256(K, header.payload)', parts[2] === b64u(sha.createHmac('sha256', '9063a558b0b9170b45c9bbc0b6731f78559f5b622f49e33f8d9135c18e240dbe').update(parts[0] + '.' + parts[1]).digest()), parts[2]);
+
+  const stub = function () {
+    const c = { calls: [] };
+    c.client = {
+      get: function (o, cb) { c.calls.push(['GET', o]); cb(null, { status: 200 }, JSON.stringify({ resultcode: '0', licenseResp: 'LRX' })); },
+      post: function (o, cb) { c.calls.push(['POST', o]); cb(null, { status: 200 }, JSON.stringify({ resultcode: '0', licenseResp: 'LRP' })); },
+    };
+    return c;
+  };
+  const arg = 'export=' + FREE + ';export_pubkey=' + PUB;
+  {
+    const st = stub();
+    const r = reroute({ url: freeUrl, method: 'GET', headers: { 'user-agent': 'X', 'x-usertoken': 'T', 'content-length': '3' } }, { argument: arg, http: st.client });
+    check('queryfree + export: request gốc không bị sửa', r.done.url === undefined && r.done.body === undefined);
+    check('gửi đúng 1 request phụ (GET)', st.calls.length === 1 && st.calls[0][0] === 'GET', st.calls.length);
+    const o = st.calls[0][1]; const kv = formToObj(String(o.url).split('?')[1]);
+    check('request phụ giữ hitopid/screen/type, chỉ đổi licenseReq', kv.hitopid === FREE && kv.screen === '466*466' && kv.type === '1' && kv.licenseReq !== LIC && kv.licenseReq.split('.').length === 3, kv);
+    check('request phụ mang token của app, bỏ content-length, đánh dấu x-hwf-export', o.headers['x-usertoken'] === 'T' && o.headers['content-length'] === undefined && o.headers['x-hwf-export'] === '1', o.headers);
+    check('licenseResp được ghi vào log của request', r.logs.join('\n').indexOf('[hwf-export] 2177195735 resultcode=0') !== -1 && r.logs.join('\n').indexOf('licenseResp=LRX') !== -1, r.logs);
+  }
+  {
+    const st = stub();
+    reroute({ url: freeUrl, method: 'GET', headers: {} }, { http: st.client });
+    check('export tắt mặc định: không gửi request phụ', st.calls.length === 0);
+    const st2 = stub();
+    const r2 = reroute({ url: freeUrl, method: 'GET', headers: { 'x-hwf-export': '1' } }, { argument: arg, http: st2.client });
+    check('request phụ của chính mình không bị xử lý lại', st2.calls.length === 0 && r2.logs.length === 0, r2.logs);
+    const st3 = stub();
+    reroute({ url: freeUrl, method: 'GET', headers: {} }, { argument: 'export=' + FREE, http: st3.client });
+    check('thiếu export_pubkey -> tắt', st3.calls.length === 0);
+    const st4 = stub();
+    reroute({ url: freeUrl, method: 'GET', headers: {} }, { argument: 'export=*;export_pubkey=' + PUB, http: st4.client });
+    check('export=* : mọi mặt', st4.calls.length === 1);
+  }
+  {
+    const st = stub();
+    const st2 = makeStore({ ['hwf-bridge-' + ASTRO]: ASTRO_PID + '|2.1.3|' + Date.now() });
+    const r = reroute({ url: QUERY, method: 'POST', id: 'e1', headers: { 'x-usertoken': 'T', 'content-type': 'application/x-www-form-urlencoded' }, body: nativeBody },
+      { store: st2, argument: 'export=' + ASTRO + ';export_pubkey=' + PUB, http: st.client });
+    check('bridge + export: request chính vẫn được chuyển sang apply', r.done.url === APPLY && formToObj(r.done.body).licenseReq === LIC, r.done);
+    check('request phụ là POST tới apply', st.calls.length === 1 && st.calls[0][0] === 'POST' && st.calls[0][1].url === APPLY, st.calls);
+    const kv = formToObj(st.calls[0][1].body), main = formToObj(r.done.body);
+    check('request phụ giống request chính trừ licenseReq', kv.productId === main.productId && kv.hitopid === main.hitopid && kv.ver === main.ver && kv.isZip === main.isZip && kv.licenseReq !== LIC && kv.licenseReq.indexOf('.') > 0, kv);
+    check('request phụ có token + đánh dấu', st.calls[0][1].headers['x-usertoken'] === 'T' && st.calls[0][1].headers['x-hwf-export'] === '1');
+    check('log có licenseResp của apply', r.logs.join('\n').indexOf('licenseResp=LRP') !== -1, r.logs);
+  }
+  {
+    const failing = { post: function (o, cb) { cb(new Error('boom')); } };
+    const st = makeStore({ ['hwf-bridge-' + ASTRO]: ASTRO_PID + '|2.1.3|' + Date.now() });
+    const r = reroute({ url: QUERY, method: 'POST', id: 'e2', headers: {}, body: nativeBody }, { store: st, argument: 'export=' + ASTRO + ';export_pubkey=' + PUB, http: failing });
+    check('request phụ lỗi: request chính vẫn đi tiếp', r.done.url === APPLY && r.logs.join('\n').indexOf('side request failed') !== -1, r.logs);
+    const silent = { post: function () {} };
+    const st2 = makeStore({ ['hwf-bridge-' + ASTRO]: ASTRO_PID + '|2.1.3|' + Date.now() });
+    const r2 = reroute({ url: QUERY, method: 'POST', id: 'e3', headers: {}, body: nativeBody }, { store: st2, argument: 'export=' + ASTRO + ';export_pubkey=' + PUB, http: silent,
+      });
+    check('request phụ không trả lời: hết chờ vẫn đi tiếp, $done gọi một lần', r2.done.url === APPLY);
+    const st3 = makeStore({ ['hwf-bridge-' + ASTRO]: ASTRO_PID + '|2.1.3|' + Date.now() });
+    const r3 = reroute({ url: QUERY, method: 'POST', id: 'e4', headers: {}, body: nativeBody }, { store: st3 });
+    check('không có $httpClient: bridge vẫn hoạt động', r3.done.url === APPLY);
+  }
 }
 
 console.log(passed + ' passed, ' + failures + ' failed');

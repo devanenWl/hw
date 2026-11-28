@@ -1,16 +1,24 @@
 // Surge http-request script — Huawei Health watchface bridge (request side)
 //
 //   downloadinfo/query (native, with licenseReq) -> experience/apply for bridged faces
+//   downloadinfo/queryfree (native, GET)         -> nothing, except the optional key export below
 //   getresourcesign                           -> sign mode for a bridged download (see HWF sign modes below)
 //
 // Config comes from $argument, produced by the module's parameter table:
 //   faces=<hitopId>-<productId>-<version>|<hitopId>-<productId>-<version>;precheck=true;sign=trial;auto=true
+//   export=<hitopId>|<hitopId> (or *);export_pubkey=<base64 SPKI RSA public key>
 //
 // sign modes (what the phone forwards to the band as TLV tag 8):
 //   trial  ask the server for the try-out type (operateType 0 -> 1); the band then treats the face as a try-out
 //   normal leave the request alone (operateType 0); the server answers for an unowned face however it answers
 //   none   answer the request locally with an empty body, so no signature is attached at all
 // (`:` is accepted as the field separator too.)
+//
+// Key export (off unless `export` names the face and `export_pubkey` is set): a second license request is sent
+// with a licenseReq of our own, carrying an RSA public key whose private half stays offline. The returned
+// licenseResp is written to the request notes, so the content key can be recovered offline and the .hwt decrypted.
+// licenseReq format = Android DRM client (HwDrmClient.generateLicenseReq): base64url(header) "." base64url(payload)
+//   "." base64url(HMAC-SHA256(shareKey, header "." payload)), shareKey reversed from libdrmlib.so.
 //
 // Shared state in $persistentStore (plain names, no path separators):
 //   hwf-face-<hitopId>    productId|version           learned by hwf-store.js from getDetailResourceInfo.do
@@ -24,11 +32,13 @@
 // The app sends form bodies as RAW "k=v&..." (no URL-encoding), so forms are parsed
 // and rebuilt without any decode/encode step: licenseReq stays byte-identical.
 
-const HWF_VERSION = 5;
+const HWF_VERSION = 6;
 const HWF_DEFAULT_FACES = '2183629533-3e660348253a4a56af00-2.1.1'; // JND491
 const HWF_MARK_TTL_MS = 10 * 60 * 1000;
 const HWF_BRIDGE_TTL_MS = 30 * 60 * 1000;
 const HWF_APPLY_PATH = '/tis/service/v2/experience/apply';
+const HWF_EXPORT_WAIT_MS = 6000;
+const HWF_SHARE_KEY = '9063a558b0b9170b45c9bbc0b6731f78559f5b622f49e33f8d9135c18e240dbe';
 
 function hwfBool(value, fallback) {
   const v = String(value).toLowerCase();
@@ -45,7 +55,7 @@ function hwfSignMode(value) {
 }
 
 function hwfParseConfig(raw) {
-  const cfg = { faces: {}, auto: true, precheck: true, signMode: 'trial' };
+  const cfg = { faces: {}, auto: true, precheck: true, signMode: 'trial', exportAll: false, exportFaces: {}, exportPub: '' };
   const text = typeof raw === 'string' ? raw.trim() : '';
   const faceTokens = [];
   const tokens = text.split(';');
@@ -60,6 +70,10 @@ function hwfParseConfig(raw) {
     else if (key === 'precheck') cfg.precheck = hwfBool(value, true);
     else if (key === 'sign') cfg.signMode = hwfSignMode(value);
     else if (key === 'auto') cfg.auto = hwfBool(value, true);
+    else if (key === 'export') {
+      if (value === '*') cfg.exportAll = true;
+      else value.split('|').forEach(function (id) { id = id.trim(); if (id) cfg.exportFaces[id] = true; });
+    } else if (key === 'export_pubkey') cfg.exportPub = value;
   }
   // No faces= token at all (or no argument) -> the built-in default list.
   // An explicit empty faces= means "no explicitly listed face" (auto still applies).
@@ -173,6 +187,164 @@ function hwfHeadersForBody(headers, body) {
   return out;
 }
 
+function hwfAscii(text) {
+  const out = new Uint8Array(text.length);
+  for (let i = 0; i < text.length; i++) out[i] = text.charCodeAt(i) & 0xff;
+  return out;
+}
+
+function hwfHex(bytes) {
+  let out = '';
+  for (let i = 0; i < bytes.length; i++) out += (bytes[i] < 16 ? '0' : '') + bytes[i].toString(16);
+  return out;
+}
+
+function hwfSha256(bytes) {
+  const K = [0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2];
+  const H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+  const l = bytes.length;
+  const total = (((l + 9) + 63) >> 6) << 6;
+  const m = new Uint8Array(total);
+  m.set(bytes);
+  m[l] = 0x80;
+  const hi = Math.floor(l / 0x20000000), lo = (l << 3) >>> 0;
+  m[total - 8] = (hi >>> 24) & 0xff; m[total - 7] = (hi >>> 16) & 0xff; m[total - 6] = (hi >>> 8) & 0xff; m[total - 5] = hi & 0xff;
+  m[total - 4] = (lo >>> 24) & 0xff; m[total - 3] = (lo >>> 16) & 0xff; m[total - 2] = (lo >>> 8) & 0xff; m[total - 1] = lo & 0xff;
+  const w = new Uint32Array(64);
+  for (let off = 0; off < total; off += 64) {
+    for (let i = 0; i < 16; i++) {
+      const j = off + i * 4;
+      w[i] = ((m[j] << 24) | (m[j + 1] << 16) | (m[j + 2] << 8) | m[j + 3]) >>> 0;
+    }
+    for (let i = 16; i < 64; i++) {
+      const x = w[i - 15], y = w[i - 2];
+      const s0 = ((x >>> 7) | (x << 25)) ^ ((x >>> 18) | (x << 14)) ^ (x >>> 3);
+      const s1 = ((y >>> 17) | (y << 15)) ^ ((y >>> 19) | (y << 13)) ^ (y >>> 10);
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+    }
+    let a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
+    for (let i = 0; i < 64; i++) {
+      const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
+      const t1 = (h + S1 + ((e & f) ^ (~e & g)) + K[i] + w[i]) >>> 0;
+      const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
+      const t2 = (S0 + ((a & b) ^ (a & c) ^ (b & c))) >>> 0;
+      h = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+    }
+    H[0] = (H[0] + a) >>> 0; H[1] = (H[1] + b) >>> 0; H[2] = (H[2] + c) >>> 0; H[3] = (H[3] + d) >>> 0;
+    H[4] = (H[4] + e) >>> 0; H[5] = (H[5] + f) >>> 0; H[6] = (H[6] + g) >>> 0; H[7] = (H[7] + h) >>> 0;
+  }
+  const out = new Uint8Array(32);
+  for (let i = 0; i < 8; i++) {
+    out[i * 4] = (H[i] >>> 24) & 0xff; out[i * 4 + 1] = (H[i] >>> 16) & 0xff;
+    out[i * 4 + 2] = (H[i] >>> 8) & 0xff; out[i * 4 + 3] = H[i] & 0xff;
+  }
+  return out;
+}
+
+function hwfHmacSha256(key, msg) {
+  const k = key.length > 64 ? hwfSha256(key) : key;
+  const inner = new Uint8Array(64 + msg.length), outer = new Uint8Array(96);
+  for (let i = 0; i < 64; i++) { inner[i] = (k[i] || 0) ^ 0x36; outer[i] = (k[i] || 0) ^ 0x5c; }
+  inner.set(msg, 64);
+  outer.set(hwfSha256(inner), 64);
+  return hwfSha256(outer);
+}
+
+// Standard base64 over bytes, then URL-safe alphabet; '=' padding kept (Android Base64 URL_SAFE|NO_WRAP).
+function hwfB64url(bytes) {
+  const tbl = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 3) {
+    const b0 = bytes[i], has1 = i + 1 < bytes.length, has2 = i + 2 < bytes.length;
+    const b1 = has1 ? bytes[i + 1] : 0, b2 = has2 ? bytes[i + 2] : 0;
+    out += tbl[b0 >> 2] + tbl[((b0 & 3) << 4) | (b1 >> 4)];
+    out += has1 ? tbl[((b1 & 15) << 2) | (b2 >> 6)] : '=';
+    out += has2 ? tbl[b2 & 63] : '=';
+  }
+  return out;
+}
+
+function hwfStamp() {
+  const d = new Date();
+  const p = function (n) { return (n < 10 ? '0' : '') + n; };
+  return '' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds());
+}
+
+function hwfNonce() {
+  let out = '';
+  for (let i = 0; i < 6; i++) out += ('00000000' + (Math.floor(Math.random() * 0x100000000) >>> 0).toString(16)).slice(-8);
+  return out;
+}
+
+function hwfBuildLicenseReq(keyId, pubB64) {
+  const header = { version: '1.0', nonce: hwfNonce(), signAlg: 1 };
+  const payload = { clientInfo: { clientTimestamp: hwfStamp(), clientVersion: '1.0', clientOSAPIVersion: 34, clientPubKey: pubB64 },
+    contentInfo: { keyid: keyId } };
+  const h = hwfB64url(hwfAscii(JSON.stringify(header)));
+  const p = hwfB64url(hwfAscii(JSON.stringify(payload)));
+  return h + '.' + p + '.' + hwfB64url(hwfHmacSha256(hwfAscii(HWF_SHARE_KEY), hwfAscii(h + '.' + p)));
+}
+
+function hwfExportWanted(cfg, hitopId) {
+  return !!cfg.exportPub && !!hitopId && (cfg.exportAll || cfg.exportFaces[hitopId] === true);
+}
+
+function hwfHeader(headers, name) {
+  const src = headers && typeof headers === 'object' ? headers : {};
+  const keys = Object.keys(src);
+  for (let i = 0; i < keys.length; i++) if (keys[i].toLowerCase() === name) return src[keys[i]];
+  return undefined;
+}
+
+function hwfExportHeaders(headers) {
+  const out = {};
+  const src = headers && typeof headers === 'object' ? headers : {};
+  Object.keys(src).forEach(function (key) {
+    const lk = key.toLowerCase();
+    if (lk === 'content-length' || lk === 'host') return;
+    out[key] = src[key];
+  });
+  out['x-hwf-export'] = '1'; // marks our own request so this script never acts on it again
+  return out;
+}
+
+// Send the side request and call proceed() exactly once, whether or not it answers in time.
+function hwfRunExport(spec, hitopId, proceed) {
+  let finished = false;
+  const finish = function () { if (finished) return; finished = true; proceed(); };
+  const timer = setTimeout(finish, HWF_EXPORT_WAIT_MS);
+  const done = function (error, response, data) {
+    if (finished) return;
+    if (typeof clearTimeout === 'function') clearTimeout(timer);
+    if (error) {
+      console.log('[hwf-export] ' + hitopId + ' side request failed: ' + error);
+    } else {
+      try {
+        const j = JSON.parse(data);
+        console.log('[hwf-export] ' + hitopId + ' resultcode=' + j.resultcode + ' resultinfo=' + j.resultinfo + ' licenseResp=' + (j.licenseResp || ''));
+      } catch (e) {
+        console.log('[hwf-export] ' + hitopId + ' non-JSON reply: ' + String(data).slice(0, 200));
+      }
+    }
+    finish();
+  };
+  try {
+    if (typeof $httpClient === 'undefined') { finish(); return; }
+    if (spec.method === 'GET') $httpClient.get({ url: spec.url, headers: spec.headers, timeout: 5 }, done);
+    else $httpClient.post({ url: spec.url, headers: spec.headers, body: spec.body, timeout: 5 }, done);
+  } catch (e) {
+    console.log('[hwf-export] ' + hitopId + ' could not start: ' + e);
+    finish();
+  }
+}
+
 (function main() {
   const req = $request || {};
   const url = req.url || '';
@@ -182,13 +354,29 @@ function hwfHeadersForBody(headers, body) {
 
   const isQuery = hwfEndsWith(path, '/tis/service/v2/downloadinfo/query');
   const isSign = hwfEndsWith(path, '/v2/service/resource/getresourcesign');
-  if (!isQuery && !isSign) return $done({});
+  const isFree = hwfEndsWith(path, '/tis/service/v2/downloadinfo/queryfree');
+  if (!isQuery && !isSign && !isFree) return $done({});
+  if (hwfHeader(req.headers, 'x-hwf-export') !== undefined) return $done({}); // our own side request
 
   // One line per matched request (visible in the request notes): version and effective configuration.
   // Only `faces`, `precheck`, `sign`, `auto` are read; `allpaid`/`signfix` from an older module are ignored,
   // so values saved with that module cannot switch the bridge off.
-  console.log('[hwf v' + HWF_VERSION + '] request ' + (isSign ? 'getresourcesign' : 'downloadinfo/query') +
-    ' auto=' + cfg.auto + ' sign=' + cfg.signMode + ' faces=' + Object.keys(cfg.faces).length);
+  console.log('[hwf v' + HWF_VERSION + '] request ' + (isSign ? 'getresourcesign' : isFree ? 'downloadinfo/queryfree' : 'downloadinfo/query') +
+    ' auto=' + cfg.auto + ' sign=' + cfg.signMode + ' faces=' + Object.keys(cfg.faces).length +
+    ' export=' + (cfg.exportAll ? '*' : Object.keys(cfg.exportFaces).join('|') || 'off') + (cfg.exportPub ? '+key' : ''));
+
+  // ---- downloadinfo/queryfree: free face, nothing to bridge; only the optional key export ----
+  if (isFree) {
+    const freePairs = hwfParseForm(url.split('?')[1]);
+    const freeId = hwfPick(freePairs, 'hitopid');
+    if (method !== 'GET' || !freeId || !hwfPick(freePairs, 'licenseReq') || !hwfExportWanted(cfg, freeId)) return $done({});
+    const freeOut = freePairs.map(function (kv) {
+      return kv[0] === 'licenseReq' ? ['licenseReq', hwfBuildLicenseReq(freeId + (hwfPick(freePairs, 'type') || '1'), cfg.exportPub)] : kv;
+    });
+    console.log('[hwf-export] ' + freeId + ': asking a license for our own key (queryfree)');
+    hwfRunExport({ method: 'GET', url: url.split('?')[0] + '?' + hwfBuildForm(freeOut), headers: hwfExportHeaders(req.headers) }, freeId, function () { $done({}); });
+    return;
+  }
 
   // ---- getresourcesign: ask for the sign type the server issues for an unowned face ----
   // The phone does not read this response; it forwards it verbatim to the band (TLV tag 8),
@@ -279,6 +467,12 @@ function hwfHeadersForBody(headers, body) {
   hwfStoreWrite(String(Date.now()), hwfSafeKey('hwf-rerouted-', req.id));
   console.log('[hwf] downloadinfo/query -> experience/apply for ' + hitopId + ' (' + productId + ', ver ' + version + ')');
 
-  if (isGet) return $done({ url: applyPath + '?' + form });
-  return $done({ url: applyPath, headers: hwfHeadersForBody(req.headers, form), body: form });
+  const result = isGet ? { url: applyPath + '?' + form }
+    : { url: applyPath, headers: hwfHeadersForBody(req.headers, form), body: form };
+  if (!hwfExportWanted(cfg, hitopId)) return $done(result);
+  const exportBody = hwfBuildForm(out.map(function (kv) {
+    return kv[0] === 'licenseReq' ? ['licenseReq', hwfBuildLicenseReq(hitopId + (hwfPick(pairs, 'type') || '1'), cfg.exportPub)] : kv;
+  }));
+  console.log('[hwf-export] ' + hitopId + ': asking a license for our own key (experience/apply)');
+  hwfRunExport({ method: 'POST', url: applyPath, headers: hwfExportHeaders(req.headers), body: exportBody }, hitopId, function () { $done(result); });
 })();

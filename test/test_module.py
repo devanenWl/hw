@@ -7,12 +7,13 @@ from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parent.parent
 OWNER, REPO, BRANCH = "devanenWl", "hw", "main"
-VERSION = 5  # phải khớp HWF_VERSION trong scripts/*.js và ?v= trong script-path
+VERSION = 6  # phải khớp HWF_VERSION trong scripts/*.js và ?v= trong script-path
 RAW = f"https://raw.githubusercontent.com/{OWNER}/{REPO}/{BRANCH}"
 API = "https://api-dra.theme.dbankcloud.com/servicesupport/theme"
 
 SHOULD_MATCH_REQUEST = [
     API + "/tis/service/v2/downloadinfo/query",
+    API + "/tis/service/v2/downloadinfo/queryfree",
     API + "/tis/service/v2/downloadinfo/query?ts=1",
     API + "/v2/service/resource/getresourcesign",
 ]
@@ -24,7 +25,6 @@ SHOULD_MATCH_RESPONSE = [
     API + "/v2/getDetailResourceInfo.do",
 ]
 SHOULD_NOT_MATCH = [
-    API + "/tis/service/v2/downloadinfo/queryfree",
     "http://api-dra.theme.dbankcloud.com.evil.example" + API + "/tis/service/v2/experience/apply",
     "https://contentcenter-vali-dra.dbankcdn.com/pvt_16/x/encrypted_2_ABC.hwt?HW-CC-KV=V1",
     "https://metrics-dra.dt.dbankcloud.com/webv2",
@@ -96,9 +96,9 @@ def validate(name, text, is_module):
         check(f"{script}: argument được bọc trong dấu ngoặc kép", arg.startswith('"') and arg.endswith('"'), arg)
         check(f"{script}: argument không chứa dấu phẩy", "," not in arg)
         if is_module:
-            check(f"{script}: argument dùng placeholder", all("{{{%s}}}" % k in arg for k in (("faces", "precheck_fix", "trial_sign", "auto") if script == "hwf-reroute" else ("faces", "precheck_fix", "auto"))), arg)
+            check(f"{script}: argument dùng placeholder", all("{{{%s}}}" % k in arg for k in (("faces", "precheck_fix", "trial_sign", "auto", "export_faces", "export_pubkey") if script == "hwf-reroute" else ("faces", "precheck_fix", "auto"))), arg)
         else:
-            check(f"{script}: argument là giá trị literal", "{{{" not in arg and "faces=2183629533-3e660348253a4a56af00-2.1.1" in arg and "auto=true" in arg and (("sign=trial" in arg) if script == "hwf-reroute" else ("sign=" not in arg)), arg)
+            check(f"{script}: argument là giá trị literal", "{{{" not in arg and "faces=2183629533-3e660348253a4a56af00-2.1.1" in arg and "auto=true" in arg and (("sign=trial" in arg and "export=;" in arg) if script == "hwf-reroute" else ("sign=" not in arg)), arg)
         rx = re.compile(p.get("pattern", ""))
         for u in urls:
             check(f"{script}: khớp {u.rsplit('/', 1)[-1]}", rx.search(u) is not None)
@@ -113,9 +113,10 @@ def validate(name, text, is_module):
             check(f"metadata #!{key}", re.search(rf"^#!{key}=.+$", text, re.M) is not None)
         args = re.search(r"^#!arguments=(.+)$", text, re.M).group(1)
         names = [a.partition(":")[0] for a in args.split(",")]
-        check("#!arguments khai báo đủ tham số", sorted(names) == ["auto", "faces", "precheck_fix", "trial_sign"], names)
+        check("#!arguments khai báo đủ tham số", sorted(names) == ["auto", "export_faces", "export_pubkey", "faces", "precheck_fix", "trial_sign"], names)
         check("mặc định faces của JND491", args.startswith("faces:2183629533-3e660348253a4a56af00-2.1.1,"), args)
-        check("mặc định auto:true, precheck_fix:true, trial_sign:trial", "auto:true" in args and "precheck_fix:true" in args and "trial_sign:trial" in args, args)
+        check("mặc định auto:true, precheck_fix:true, trial_sign:trial, export_faces rỗng", "auto:true" in args and "precheck_fix:true" in args and "trial_sign:trial" in args and "export_faces:," in args, args)
+        check("export_pubkey mặc định là khoá RSA của ta (base64, 392 ký tự)", re.search(r"export_pubkey:([A-Za-z0-9+/=]+)$", args) is not None and len(re.search(r"export_pubkey:([A-Za-z0-9+/=]+)$", args).group(1)) == 392, args[-60:])
     else:
         check("profile có FINAL", re.search(r"^FINAL,DIRECT$", text, re.M) is not None)
 
