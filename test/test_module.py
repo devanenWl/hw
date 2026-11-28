@@ -7,7 +7,7 @@ from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parent.parent
 OWNER, REPO, BRANCH = "devanenWl", "hw", "main"
-VERSION = 12  # phải khớp HWF_VERSION trong scripts/*.js và ?v= trong script-path
+VERSION = 13  # phải khớp HWF_VERSION trong scripts/*.js và ?v= trong script-path
 RAW = f"https://raw.githubusercontent.com/{OWNER}/{REPO}/{BRANCH}"
 API = "https://api-dra.theme.dbankcloud.com/servicesupport/theme"
 JND491 = "2183629533-3e660348253a4a56af00-2.1.1"

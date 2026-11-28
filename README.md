@@ -9,7 +9,7 @@ License vẫn do server Huawei cấp; script chỉ đổi request/response ở p
 ## Cài (một chạm)
 
 ```
-surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface.sgmodule%3Fv%3D12
+surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface.sgmodule%3Fv%3D13
 ```
 
 1. **Nếu đã cài bản cũ: xoá module cũ trước** (Modules → vuốt trái để xoá). Giá trị tham số được lưu theo module, và
@@ -18,7 +18,7 @@ surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%
 3. Bật module; trong profile chính phải bật **MITM** và đã cài CA.
 4. Tắt hẳn rồi mở lại Huawei Health (trang store được cache), mở mặt trả phí bất kỳ → nút chuyển thành **Cài đặt**.
 
-`?v=12` ở cuối link (và ở cuối mỗi `script-path` trong module) là số phiên bản. Surge cache script theo URL, nên mỗi lần
+`?v=13` ở cuối link (và ở cuối mỗi `script-path` trong module) là số phiên bản. Surge cache script theo URL, nên mỗi lần
 script đổi, số này tăng để máy bạn chắc chắn tải bản mới.
 
 Muốn tách hẳn khỏi profile đang dùng, có [profile mẫu](profile/huawei-watchface.conf) (mọi lưu lượng đi `DIRECT`):
@@ -30,10 +30,10 @@ surge:///install-config?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%
 ## Bản cài sẵn cho Mars Trajectory (không cần chỉnh gì)
 
 ```
-surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface-mars.sgmodule%3Fv%3D12
+surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface-mars.sgmodule%3Fv%3D13
 ```
 
-Giống module thường (bản 12) nhưng `export_faces` mặc định là `2187143733`: cài Mars Trajectory qua bridge thì license cho khoá của ta
+Giống module thường (bản 13) nhưng `export_faces` mặc định là `2187143733`: cài Mars Trajectory qua bridge thì license cho khoá của ta
 được thêm vào **response JSON** của request `experience/apply` dưới field `hwf_export_license` (app bỏ qua field lạ; trong HAR lấy
 nguyên vẹn). Xoá module thường trước khi bật bản này (hai module cùng lúc sẽ tranh script).
 
@@ -96,16 +96,16 @@ Bản 11 thêm một địa chỉ mà **chính Surge trả lời** (`203.0.113.1
 [HuaSideload](https://github.com/burak4arslan/huawei-watch-sideload-ios)) tự lấy đủ dữ liệu rồi thay thế mặt qua Bluetooth:
 
 ```
-surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface-iphone.sgmodule%3Fv%3D12
+surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface-iphone.sgmodule%3Fv%3D13
 ```
 
 Module này lấy content key của **mọi** mặt cài qua bridge (`export_faces: *`) và giữ địa chỉ file đã mã hoá.
 
 | Request từ app | Surge trả |
 |---|---|
-| `GET http://203.0.113.1/faces` | `{"faces":[{"hitopId","version","downUrl","license":true,"time"}]}` |
+| `GET http://203.0.113.1/faces` | `{"faces":[{"hitopId","version","title","downUrl","license":true,"time"}]}` |
 | `GET http://203.0.113.1/license?hitopId=…` | `{"hitopId","licenseResp","downUrl"}`; 404 nếu chưa có license |
-| `GET https://api-dra.theme.dbankcloud.com/hwf/faces` (và `/hwf/license`) | y như trên: đường dẫn dự phòng trên host mà module đã MITM, dùng khi địa chỉ thường không được trả lời (bản 12) |
+| `GET https://api-dra.theme.dbankcloud.com/hwf/faces` (và `/hwf/license`) | y như trên: đường dẫn dự phòng trên host mà module đã MITM, dùng khi địa chỉ thường không được trả lời (bản 13) |
 
 Cách dùng:
 
@@ -156,10 +156,10 @@ cùng lúc** (xoá hoặc tắt module Huawei WatchFace Bridge / Mars trước).
 | B0 | `trial_sign=trial`, `sign_tamper=0` | Như B nhưng sửa thành `"0"`. | Chưa chạy; không cần nữa vì B đã bị từ chối vì chữ ký. |
 
 ```
-surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface-exp-n.sgmodule%3Fv%3D12
-surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface-exp-a.sgmodule%3Fv%3D12
-surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface-exp-b.sgmodule%3Fv%3D12
-surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface-exp-b0.sgmodule%3Fv%3D12
+surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface-exp-n.sgmodule%3Fv%3D13
+surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface-exp-a.sgmodule%3Fv%3D13
+surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface-exp-b.sgmodule%3Fv%3D13
+surge:///install-module?url=https%3A%2F%2Fraw.githubusercontent.com%2FdevanenWl%2Fhw%2Fmain%2Fhuawei-watchface-exp-b0.sgmodule%3Fv%3D13
 ```
 
 Cách làm, cho mỗi thí nghiệm:
@@ -189,6 +189,8 @@ module thường.
   (`status "2"`), nên band coi mặt là **bản dùng thử**: mặt bị gỡ sau vài phút, và cài một mặt thử khác sẽ thay mặt đang thử.
   Đây là giới hạn của cách "lấy license qua dùng thử", không phải lỗi của script. Thử `trial_sign = normal` rồi `none` để
   biết server trả gì cho chứng thực kiểu thường ở mặt chưa mua, và band phản ứng ra sao.
+- **Bản 13** (đã kiểm trên máy: bản 12 trả `/faces` đúng qua Safari; app đọc sai dạng JSON — đã sửa ở app `replace-2026-11-28c`):
+  thêm `title` (tên tiếng Anh của mặt, học từ `getDetailResourceInfo.do`, lưu ở `hwf-title-<hitopId>`).
 - **Đã kiểm trên máy thật (bản 9, 10)**: thí nghiệm A, B, N, xem mục "Phản thử". **Bản 11**: app báo "Unexpected answer from
   Surge (HTTP lỗi)" khi gọi `203.0.113.1` — nhiều khả năng module v11 đổi mẫu (từ `hwf.bridge` sang IP) mà không đổi số
   phiên bản nên máy vẫn giữ bản cũ, script không khớp. **Bản 12**: số phiên bản mới + đường dẫn dự phòng qua MITM —
@@ -205,8 +207,8 @@ module thường.
 - Request native iOS cho `downloadinfo/query` là POST form (đã thấy trong HAR 18:44): `productId`, `ver`, `hitopid`,
   `licenseReq`, `isZip`, `isFontGzip`, `type`, `screen`, `verify`, …
 - Chỉ xử lý host `api-dra.theme.dbankcloud.com` (vùng DRA). Vùng khác phải đổi `pattern` và hostname MITM.
-- **Kiểm tra nhanh module đã đúng bản chưa**: mỗi request liên quan có một dòng `[hwf v12] request …` /
-  `[hwf v12] response …` trong ghi chú của Surge (HTTP capture → chọn request → Notes), kèm cấu hình đang hiệu lực
+- **Kiểm tra nhanh module đã đúng bản chưa**: mỗi request liên quan có một dòng `[hwf v13] request …` /
+  `[hwf v13] response …` trong ghi chú của Surge (HTTP capture → chọn request → Notes), kèm cấu hình đang hiệu lực
   (`auto=… precheck=… sign=… tamper=…`). Không thấy dòng này ở `downloadinfo/query` hay `getDetailResourceInfo.do` nghĩa là
   module trên máy vẫn là bản cũ.
 

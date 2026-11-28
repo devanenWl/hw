@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-VERSION = 12
+VERSION = 13
 JND491 = "2183629533-3e660348253a4a56af00-2.1.1"
 RAW = "https://raw.githubusercontent.com/devanenWl/hw/main"
 PAT_REQ = r"^https?://api-dra\.theme\.dbankcloud\.com/servicesupport/theme/(tis/service/v2/(downloadinfo/query|downloadinfo/queryfree)|v2/service/resource/getresourcesign)(\?.*)?$"
@@ -52,7 +52,7 @@ def main():
         "huawei-watchface.sgmodule": make(
             "Huawei WatchFace Bridge",
             'Huawei Health: mặt trả phí chưa mua hiện là "đã mua" trong store và lấy license qua nhánh dùng thử (experience/apply). Cần bật MITM và đã tin CA của Surge. '
-            f"Bản {VERSION}: thêm địa chỉ http://203.0.113.1 (do Surge tự trả lời) để app iPhone lấy license và file đã mã hoá; bản 12 thêm đường dẫn dự phòng; tham số phản thử sign_tamper (mặc định tắt).",
+            f"Bản {VERSION}: thêm địa chỉ http://203.0.113.1 (do Surge tự trả lời) để app iPhone lấy license, tên và file đã mã hoá; bản 12 đường dẫn dự phòng, bản 13 tên mặt; tham số phản thử sign_tamper (mặc định tắt).",
             ["# Script tải từ repo này. Đổi mặt / bật tắt trong Parameters của module: tắt rồi bật công tắc của module, bảng Parameters hiện ra lúc bật.",
              f'# "?v={VERSION}" ở cuối mỗi script-path là số phiên bản script: bump số này khi script đổi để Surge không dùng bản cache.',
              "# Muốn lấy key cho một mặt ngay mà không chỉnh Parameters: dùng huawei-watchface-mars.sgmodule.",

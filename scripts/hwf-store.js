@@ -34,12 +34,13 @@
 //                                                   consumed here for the same $request.id
 //   hwf-faceid-<id>       hitopId                     set by hwf-reroute.js for a bridged download; consumed here
 //   hwf-downurl-<hitopId> downUrl                      kept here for a face whose license was exported (read by hwf-export-api.js)
+//   hwf-title-<hitopId>  title (English)              learned here from getDetailResourceInfo.do, for the iPhone app's list
 //
 // Config comes from $argument, produced by the module's parameter table:
 //   faces=<hitopId>-<productId>-<version>|...;precheck=true;auto=true;tamper=1   (`sign` is read by hwf-reroute.js only)
 // tamper: the status written over "2" in the getresourcesign response ("1" or "0"); missing/off = never modify it.
 
-const HWF_VERSION = 12;
+const HWF_VERSION = 13;
 const HWF_DEFAULT_FACES = '2183629533-3e660348253a4a56af00-2.1.1'; // JND491
 const HWF_MARK_TTL_MS = 10 * 60 * 1000;
 const HWF_PRE_TTL_MS = 2 * 60 * 1000;
@@ -300,6 +301,14 @@ function hwfUsable(value) {
       if (String(hwfStoreRead(key) || '') !== value) {
         hwfStoreWrite(value, key);
         console.log('[hwf] learned face ' + hitopId + ' -> ' + value);
+      }
+      // The face's title for the iPhone app's list: English (language "65") when there is one, else the first
+      if (Array.isArray(item.title) && item.title.length) {
+        const english = item.title.filter(function (t) { return t && String(t.language) === '65' && t.title; })[0];
+        const title = english || item.title[0];
+        if (title && title.title && String(hwfStoreRead(hwfSafeKey('hwf-title-', hitopId)) || '') !== String(title.title)) {
+          hwfStoreWrite(String(title.title).slice(0, 128), hwfSafeKey('hwf-title-', hitopId));
+        }
       }
     }
   }

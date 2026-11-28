@@ -12,6 +12,7 @@
 //   hwf-license-<hitopId> licenseResp          the license issued for our own RSA key (hwf-reroute.js)
 //   hwf-downurl-<hitopId> downUrl              where the encrypted .hwt comes from, a signed CDN link (hwf-store.js)
 //   hwf-facever-<hitopId> version              the face's version, when the store page told it (hwf-store.js)
+//   hwf-title-<hitopId>  title                 the face's English title, when the store page told it (hwf-store.js)
 //   hwf-lictime-<hitopId> timestamp            when the license was exported
 // The app opens the license with the private half of the key, fetches the file and decrypts it itself.
 
@@ -51,7 +52,7 @@ function apiAnswer(status, object) {
     const faces = ids.map(function (id) {
       const key = apiSafe(id);
       const lic = String(apiRead('hwf-license-' + key) || '');
-      return { hitopId: id, version: String(apiRead('hwf-facever-' + key) || ''),
+      return { hitopId: id, version: String(apiRead('hwf-facever-' + key) || ''), title: String(apiRead('hwf-title-' + key) || ''),
                downUrl: String(apiRead('hwf-downurl-' + key) || ''), license: lic.length > 40,
                time: parseInt(apiRead('hwf-lictime-' + key), 10) || 0 };
     });
@@ -62,7 +63,8 @@ function apiAnswer(status, object) {
     const key = apiSafe(hitopId);
     const lic = String(apiRead('hwf-license-' + key) || '');
     if (lic.length <= 40) return apiAnswer(404, { hitopId: hitopId, error: 'no license for this face; install it once in Huawei Health with Surge running' });
-    return apiAnswer(200, { hitopId: hitopId, licenseResp: lic, downUrl: String(apiRead('hwf-downurl-' + key) || '') });
+    return apiAnswer(200, { hitopId: hitopId, licenseResp: lic, downUrl: String(apiRead('hwf-downurl-' + key) || ''),
+                            title: String(apiRead('hwf-title-' + key) || '') });
   }
   apiAnswer(404, { error: 'unknown path' });
 })();
